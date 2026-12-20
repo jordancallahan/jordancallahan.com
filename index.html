@@ -1,36 +1,163 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Jordan Callahan</title>
-<meta name="description" content="Jordan Callahan, California.">
-<meta name="theme-color" content="#0a1022">
-<link rel="canonical" href="https://jordancallahan.com/">
-<meta property="og:title" content="Jordan Callahan">
-<meta property="og:url" content="https://jordancallahan.com/">
-<meta property="og:type" content="website">
-<meta property="og:image" content="https://jordancallahan.com/share.png">
-<meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400;500&display=swap">
-<link rel="stylesheet" href="style.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Jordan Callahan</title>
+  <meta name="description" content="The Monterey coast, in Pacific time.">
+  <link rel="canonical" href="https://jordancallahan.com/">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://jordancallahan.com/">
+  <meta property="og:title" content="Jordan Callahan">
+  <meta property="og:description" content="The Monterey coast, in Pacific time.">
+  <meta property="og:image" content="https://jordancallahan.com/monterey-sunset.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Jordan Callahan above a cypress, a cliffside golf hole and the setting sun over the Pacific.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Jordan Callahan">
+  <meta name="twitter:description" content="The Monterey coast, in Pacific time.">
+  <meta name="twitter:image" content="https://jordancallahan.com/monterey-sunset.jpg">
+  <meta name="twitter:image:alt" content="Jordan Callahan above a cypress, a cliffside golf hole and the setting sun over the Pacific.">
+  <link rel="preload" href="/monterey/caslon.woff2" as="font" type="font/woff2" crossorigin>
+  <script defer src="/monterey/coast.js"></script>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <style>
+    html,body {margin:0;background:#faf3e5}
+    #daylight { height:100vh;height:100dvh }
+    @font-face {
+  font-family: 'Coast Caslon';
+  src: url('/monterey/caslon.woff2') format('woff2');
+  font-display: swap;
+}
+#daylight {
+  --ink: #143848;
+  --paper: #faf3e5;
+  margin: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  container-type: inline-size;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+}
+#daylight * { box-sizing: border-box }
+#daylight .painting {
+  position: relative;
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  container-type: size;
+  overflow: hidden;
+  color: var(--ink);
+  touch-action: manipulation;
+}
+#daylight .landscape, #daylight canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  user-select: none;
+  display: block;
+}
+#daylight button {
+  font: inherit;
+  padding: 0;
+  border: none;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+#daylight button:focus-visible, #daylight input:focus-visible { outline: 2px solid currentColor; outline-offset: 1px }
+#daylight h1 {
+  position: absolute;
+  top: 13.8%;
+  left: 50%;
+  margin: 0;
+  transform: translate(-50%, -50%);
+  font: 400 min(12.1cqw, 17.8cqh)/.95 "Coast Caslon", "Times New Roman", serif;
+  letter-spacing: -.045em;
+  word-spacing: .018em;
+  white-space: nowrap;
+  color: inherit;
+  text-align: center;
+  -webkit-font-smoothing: antialiased;
+}
+#daylight .motion {
+  position: absolute;
+  bottom: max(env(safe-area-inset-bottom), 2.2cqw, 14px);
+  right: max(env(safe-area-inset-right), 2.2cqw, 14px);
+  display: grid;
+  place-items: center;
+  border: 0;
+  padding: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: transparent;
+  color: #143848;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+#daylight .motion::before {
+  position: absolute;
+  content: "";
+  inset: 4px;
+  border-radius: 50%;
+  background: #fffae7d9;
+  transition: background .23s;
+}
+#daylight .motion:hover::before, #daylight .motion:focus-visible::before { background: #fff9e8 }
+#daylight .motion:focus-visible { outline: 2px solid #a66438; outline-offset: 1px }
+#daylight .motion svg { position: relative }
+#daylight .motion[data-paused=true] .pause,
+#daylight .motion:not([data-paused=true]) .play { display: none }
+@container (aspect-ratio < 1.4) {
+  #daylight h1 { font-size: 13.2cqw }
+}
+@container (aspect-ratio < .7) {
+  #daylight h1 { font-size: min(24cqw, 14cqh); top: 20%; white-space: normal; line-height: .98 }
+}
+/* The original print and name remain if scripting or canvas is unavailable. */
+#daylight:not([data-drawn]) .motion { display: none }
+#daylight:not([data-drawn]) h1 { color: #143848 }
+#daylight:not([data-drawn]) .landscape {
+  background: url('/monterey/coast.webp') 32% 46% / cover no-repeat;
+}
+@media (max-aspect-ratio: 26/25) {
+  #daylight:not([data-drawn]) .landscape {
+    background-image: url('/monterey/coast-tall.webp');
+    background-position: 32% 69.7%;
+  }
+}
+
+  </style>
 </head>
 <body>
-<canvas id="sky" aria-hidden="true"></canvas>
-<main>
-  <h1>Jordan Callahan</h1>
-  <div class="day">
-    <p id="caption">The California sky</p>
-    <div class="line">
-      <span class="mark" id="rise"></span>
-      <span class="mark" id="set"></span>
-      <input id="time" type="range" min="0" max="1439" step="1" value="720" aria-label="Time of day in California">
+<main id="daylight" aria-label="Jordan Callahan">
+  <section class="painting" aria-label="An illustrated golf hole above the Pacific, following the light and night sky of Monterey, California.">
+    <div class="landscape" aria-hidden="true" data-wide="/monterey/coast.webp" data-tall="/monterey/coast-tall.webp">
+      <canvas class="horizon"></canvas>
+      <canvas class="water"></canvas>
     </div>
-  </div>
+    <h1>Jordan Callahan</h1>
+    <button type="button" class="motion" aria-label="Pause animation">
+      <svg class="pause" aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+        <rect x="4" y="2.5" width="2.5" height="11" rx=".6"/>
+        <rect x="9.5" y="2.5" width="2.5" height="11" rx=".6"/>
+      </svg>
+      <svg class="play" aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+        <path d="M4 2.2 14 8 4 13.8Z"/>
+      </svg>
+    </button>
+  </section>
+  
 </main>
-<script type="module" src="main.js"></script>
+
+
 </body>
 </html>
