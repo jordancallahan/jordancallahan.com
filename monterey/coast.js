@@ -5606,20 +5606,19 @@ function getLight(ms,date) {
   const depth=nightfall*(1-glow);
   for(const stop of sky) for(let i=0;i<3;i++) stop[i]*=1-.2*depth;
   for(let i=0;i<3;i++) light[i]*=1-.22*depth;
-  // This shore faces west, so the sun never rises out of the sea. Dawn keeps its
-  // colors with no disc. The morning sun fades in, as if through haze, once high.
-  const sun=east ? smooth(8,16,e) : smooth(-3.1,-.35,e);
+  // At dawn the opaque sun clears the headland before its reflection reaches the sea.
+  const sun=smooth(-3.1,east ? -1.95 : -.35,e);
   const daylight=smooth(-10,5,e);
   const blue=smooth(2,20,e);
   const golden=1-blue;
   const {dark,ink}=inkOn(sky);
-  const reflection=clamp(sun*.97+glow*.94+.02*(1-nightfall));
+  const reflection=clamp(sun*.97*(east?smooth(-2.05,.35,e):1)+glow*.94+.02*(1-nightfall));
   const color=(a,b,c)=>rgb(channels(a).map((v,k)=>mix(mix(v,channels(b)[k],blue),channels(c)[k],1-daylight)));
   const label=Math.abs(e+.833)<.42 ? (east?'Sunrise':'Sunset') : e< -12 ? 'Night' :
     e< -6 ? 'Blue hour' : e<-.833 ? (east?'Dawn':'Dusk') : e<6 ? 'Golden hour' : abs(ms-date.noon)<30*PacificSun.minute?'Midday':ms<date.noon?'Morning':'Afternoon';
-  return {ms,phase,glow,e,sky,light,sun,moon,nightPart,dayPart,daylight,ink,dark,label,reflection,
+  return {ms,phase,glow,e,east,sky,light,sun,moon,nightPart,dayPart,daylight,ink,dark,label,reflection,
     altitude:clamp((e+.833)/(date.peak+.833)), golden,
-    sunColor:color(east?'ff8139':'e74d26','fff8db','ff653e'),
+    sunColor:east?color('ff7734','fff8db','ff7041'):color('e74d26','fff8db','ff653e'),
     gleam:color('fff0bd','ffffed','e0f4ff'), copper:color('ff884d','fdf7cb','84beea'),
     foam:color('fff3d2','f5fff7','a0c5e4'), seaLine:color('ffca89','ecfaff','81b6df'),
     litInk:color('eee8ce','e1fafb','78a7c5'), darkInk:color('113844','11404b','061834'),
@@ -5755,6 +5754,16 @@ function drawSky(ctx,l,w,h,horizon,x,y,r,mark) {
     halo(r*3.4,'#fff0c2',.44*l.sun);
     ctx.globalAlpha=l.sun;
     ctx.fillStyle=l.sunColor;
+    if(l.east && l.e<21) {
+      const morning=smooth(-1,15,l.e);
+      const toIvory=smooth(12,21,l.e);
+      const disc=ctx.createLinearGradient(x,y-r,x,y+r);
+      for(const [stop,low,warm] of [[0,'ff8343','ffce88'],[1,'f86a32','ffa961']]) {
+        const b=channels(warm),ivory=channels('fff8db');
+        disc.addColorStop(stop,rgb(channels(low).map((a,i)=>mix(mix(a,b[i],morning),ivory[i],toIvory))));
+      }
+      ctx.fillStyle=disc;
+    }
     ctx.beginPath();ctx.arc(x,y,r,0,tau);ctx.fill();
   }
   if(l.moon>0) {
@@ -5848,6 +5857,12 @@ function drawSky(ctx,l,w,h,horizon,x,y,r,mark) {
     const trackStart=min(trackEnd,max(.61*width,ox+scene.w*sx*.585));
     const track=scene===tall?.49+.51*l.dayPart:l.dayPart;
     sunX=atNight ? width*(.62+.28*l.nightPart) : mix(trackStart,trackEnd,track);
+    if(l.east && !atNight) {
+      // Start on the tip of the far hills, then rejoin the original path.
+      const elapsed=(l.ms-dayInfo.rise)/PacificSun.minute;
+      const hillside=ox+sx*scene.w*(scene===tall?.495:.476);
+      sunX=mix(sunX,hillside,Math.pow(1-clamp((elapsed+4)/91),1.6));
+    }
     radius=size*(atNight?.56:.66+l.golden*.34);
     const zenith=height*(scene===tall?.415:.339);
     // At the horizon the oversized printed disc is half visible. It slips
