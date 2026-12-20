@@ -4,6 +4,128 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Jordan Callahan</title>
+<script>(() => {
+'use strict';
+// All instants use Unix milliseconds. The print follows Monterey, California.
+// USNO apparent solar coordinates and NOAA horizon convention.
+// https://aa.usno.navy.mil/faq/sun_approx
+// https://gml.noaa.gov/grad/solcalc/solareqns.PDF
+const PacificSun = (() => {
+  const rad = Math.PI / 180;
+  const latitude = 36.60, lon = -121.89, lat = latitude * rad;
+  const {sin,cos,asin,atan2} = Math;
+  const minute = 60000, day = 1440 * minute;
+  const zone = 'America/Los_Angeles';
+  const calendar = new Intl.DateTimeFormat('en-CA', {
+    timeZone: zone, year:'numeric', month:'numeric', day:'numeric',
+    hourCycle:'h23', hour:'numeric', minute:'numeric'
+  });
+  const clock = new Intl.DateTimeFormat('en-US', {
+    timeZone: zone, hour:'numeric', minute:'2-digit', timeZoneName:'short'
+  });
+  function local(ms) {
+    const fields = {};
+    for(const part of calendar.formatToParts(ms)) fields[part.type] = Number(part.value);
+    const midnight = Date.UTC(fields.year, fields.month-1, fields.day);
+    return {midnight, minutes:fields.hour*60 + fields.minute};
+  }
+  // Offset is evaluated at the requested wall time. In particular, midnight
+  // on one side of a DST transition can differ by an hour from the next one.
+  function instant(wallDate, minutes=0) {
+    const target = wallDate + minutes*minute;
+    let ms = target + 8*60*minute;
+    for(let i=0;i<3;i++) {
+      const stamp = local(ms);
+      const delta = target-(stamp.midnight+stamp.minutes*minute);
+      if(!delta) break;
+      ms+=delta;
+    }
+    return ms;
+  }
+  function position(ms) {
+    const d = ms/day - 10957.5; // days since J2000.0
+    const g = (357.529 + .98560028*d)*rad;
+    const q = (280.459 + .98564736*d)*rad;
+    const lambda = q + rad*(1.915*sin(g)+.020*sin(2*g));
+    const obliquity = (23.439 - .00000036*d)*rad;
+    const ra = atan2(cos(obliquity)*sin(lambda),cos(lambda));
+    const dec = asin(sin(obliquity)*sin(lambda));
+    const hourAngle = ((ms % day)/day - .5)*Math.PI*2 + lon*rad + q - ra;
+    const elevation = asin(sin(lat)*sin(dec) + cos(lat)*cos(dec)*cos(hourAngle))/rad;
+    return {elevation, east:sin(hourAngle)<0, angle:atan2(sin(hourAngle), cos(hourAngle))};
+  }
+  function forDay(ms) {
+    const midnight = local(ms).midnight;
+    const start = instant(midnight), end = instant(midnight+day);
+    const noon = instant(midnight,720);
+    function edge(lo, hi, rising) {
+      for(let i=0;i<21;i++) {
+        const mid=(lo+hi)/2;
+        if ((position(mid).elevation > -.833) === rising) hi=mid;
+        else lo=mid;
+      }
+      return (lo+hi)/2;
+    }
+    const rise=edge(start,noon,true), set=edge(noon,end,false);
+    return {start,end,rise,set,noon,peak:position((rise+set)/2).elevation};
+  }
+  return {latitude, longitude:lon, day, minute, local, instant, forDay, position, format:ms=>clock.format(ms)};
+})();
+
+// Sky colors by the height of the sun. Shared by the scene and by the first
+// paint in firstpaint.js, so a slow connection never flashes the wrong hour.
+const smooth = (a,b,n) => { const u=clamp((n-a)/(b-a)); return u*u*(3-2*u); };
+const mix = (a,b,u) => a+(b-a)*u;
+const rgb = values => 'rgb('+values.map(Math.round).join(',')+')';
+const channels = hex => [0,2,4].map(i=>parseInt(hex.slice(i,i+2),16));
+
+// Elevation, four sky stops, RGB transmission and blue-hour illumination.
+// The two golden hours use different ink and sky colors.
+const night=[-14,'06132e','0e2850','20416a','50759a', .16,.29,.43, 2,8,22];
+const predawn=[-7,'172454','555893','b88094','ffb484', .37,.44,.64, 5,8,24];
+const dusk=[-7,'131c47','3b457c','a1597b','ff9058', .42,.42,.58, 7,5,19];
+const rise=[-.833,'95adc6','f9c6b5','ffc491','ffefbe', .81,.72,.73, 7,6,17];
+const set=[-.833,'dba5a0','ffb57b','ff914b','ffcf78', .94,.66,.49, 6,4,12];
+const early=[4,'c8ddeb','fcecdb','fdd8b7','fff2ce', .98,.92,.9, 4,5,10];
+const late=[4,'faf6ed','ffedce','ffda9a','ffcf86', 1,.98,.92, 0,0,1];
+const day=[18,'a2cde4','b5dcec','fbebcd','fff7e1', .92,1.03,1.075, 1,2,2];
+const high=[61,'7fb8d8','a1d4e6','e4eee3','fff4d8', .9,1.06,1.13, 2,3,3];
+
+function palette(elevation,morning) {
+  const keys=morning?[night,predawn,rise,early,day,high]:[night,dusk,set,late,day,high];
+  const idx=max(1,keys.findIndex(row=>row[0]>=min(61,elevation)));
+  const a=keys[idx-1],b=keys[idx],u=smooth(a[0],b[0],elevation);
+  const sky=a.slice(1,5).map((hex,i)=>{
+    const c=channels(b[1+i]);
+    return channels(hex).map((v,k)=>mix(v,c[k],u));
+  });
+  return {sky,light:a.slice(5).map((v,k)=>mix(v,b[k+5],u))};
+}
+
+// The name has to read against the part of the sky behind it.
+function inkOn(sky) {
+  const brightness=sky[0].reduce((v,c,i)=>v+mix(c,sky[1][i],.41)*[.23,.67,.1][i],0);
+  const dark=brightness<118;
+  return {dark,ink:dark?'#fff6df':brightness<152?'#071b2b':'#113549'};
+}
+
+// Tint the plain print for the current hour while the scene is still loading.
+const {max,min} = Math;
+const clamp = a => max(0,min(1,a));
+const {elevation,east} = PacificSun.position(Date.now());
+const {sky,light} = palette(elevation,east);
+const land = [0,1,2].map(i=>min(255,light[i]*255+light[i+3]));
+const style = document.documentElement.style;
+style.setProperty('--first-ink',inkOn(sky).ink);
+style.setProperty('--first-top',rgb(sky[0]));
+// The tint is multiplied into the print, so allow for the cream of its paper.
+const paper = [.97,.9,.79];
+['a','b','c','d'].forEach((key,i)=>{
+  const tint=sky[i].map((v,k)=>v/paper[k]), fit=255/max(255,...tint); // Keep the hue.
+  style.setProperty('--first-'+key,rgb(tint.map(v=>v*fit)));
+});
+style.setProperty('--first-land',rgb(land));
+})();</script>
   <meta name="description" content="The Monterey coast, in Pacific time.">
   <link rel="canonical" href="https://jordancallahan.com/">
   <meta property="og:type" content="website">
@@ -122,16 +244,32 @@
 @container (aspect-ratio < .7) {
   #daylight h1 { font-size: min(24cqw, 14cqh); top: 20%; white-space: normal; line-height: .98 }
 }
-/* The original print and name remain if scripting or canvas is unavailable. */
+/* The print sits under the canvases, tinted for the hour by firstpaint.js. The
+   scene fades in over it. With no script the print keeps its daylight colors. */
+html, body, #daylight { background: var(--first-top, #faf3e5) }
 #daylight:not([data-drawn]) .motion { display: none }
-#daylight:not([data-drawn]) h1 { color: #143848 }
-#daylight:not([data-drawn]) .landscape {
-  background: url('/monterey/coast.webp') 32% 46% / cover no-repeat;
+#daylight:not([data-drawn]) h1 { color: var(--first-ink, #143848) }
+#daylight .landscape {
+  --horizon: 63%;
+  background:
+    linear-gradient(var(--first-a, #fff), var(--first-b, #fff) calc(var(--horizon)*.57),
+      var(--first-c, #fff) calc(var(--horizon)*.865), var(--first-d, #fff) var(--horizon),
+      var(--first-land, #fff) calc(var(--horizon) + 2%)),
+    url('/monterey/coast.webp') 32% 46% / cover no-repeat;
+  background-blend-mode: multiply;
 }
+#daylight canvas { transition: opacity .6s }
+#daylight:not([data-drawn]) canvas { opacity: 0 }
+@media (prefers-reduced-motion: reduce) { #daylight canvas { transition: none } }
 @media (max-aspect-ratio: 26/25) {
-  #daylight:not([data-drawn]) .landscape {
-    background-image: url('/monterey/coast-tall.webp');
-    background-position: 32% 69.7%;
+  #daylight .landscape {
+    --horizon: 69%;
+    background-image:
+      linear-gradient(var(--first-a, #fff), var(--first-b, #fff) calc(var(--horizon)*.57),
+        var(--first-c, #fff) calc(var(--horizon)*.865), var(--first-d, #fff) var(--horizon),
+        var(--first-land, #fff) calc(var(--horizon) + 2%)),
+      url('/monterey/coast-tall.webp');
+    background-position: 0 0, 32% 69.7%;
   }
 }
 
@@ -157,7 +295,6 @@
   </section>
   
 </main>
-
 
 </body>
 </html>

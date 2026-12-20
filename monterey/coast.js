@@ -5554,8 +5554,8 @@ const Monterey = (() => {
   return {lunar,visit,project};
 })();
 
-// Lighting is computed from the same block print at every hour. The thin
-// paper grain and ink contours stay registered as the light moves.
+// Sky colors by the height of the sun. Shared by the scene and by the first
+// paint in firstpaint.js, so a slow connection never flashes the wrong hour.
 const smooth = (a,b,n) => { const u=clamp((n-a)/(b-a)); return u*u*(3-2*u); };
 const mix = (a,b,u) => a+(b-a)*u;
 const rgb = values => 'rgb('+values.map(Math.round).join(',')+')';
@@ -5584,6 +5584,15 @@ function palette(elevation,morning) {
   return {sky,light:a.slice(5).map((v,k)=>mix(v,b[k+5],u))};
 }
 
+// The name has to read against the part of the sky behind it.
+function inkOn(sky) {
+  const brightness=sky[0].reduce((v,c,i)=>v+mix(c,sky[1][i],.41)*[.23,.67,.1][i],0);
+  const dark=brightness<118;
+  return {dark,ink:dark?'#fff6df':brightness<152?'#071b2b':'#113549'};
+}
+
+// Lighting is computed from the same block print at every hour. The thin
+// paper grain and ink contours stay registered as the light moves.
 function getLight(ms,date) {
   const {elevation:e,east,angle}=PacificSun.position(ms);
   const {sky,light}=palette(e,east);
@@ -5597,13 +5606,13 @@ function getLight(ms,date) {
   const depth=nightfall*(1-glow);
   for(const stop of sky) for(let i=0;i<3;i++) stop[i]*=1-.2*depth;
   for(let i=0;i<3;i++) light[i]*=1-.22*depth;
-  const sun=smooth(-3.1,-.35,e);
+  // This shore faces west, so the sun never rises out of the sea. Dawn keeps its
+  // colors with no disc. The morning sun fades in, as if through haze, once high.
+  const sun=east ? smooth(8,16,e) : smooth(-3.1,-.35,e);
   const daylight=smooth(-10,5,e);
   const blue=smooth(2,20,e);
   const golden=1-blue;
-  const brightness=sky[0].reduce((v,c,i)=>v+mix(c,sky[1][i],.41)*[.23,.67,.1][i],0);
-  const dark=brightness<118;
-  const ink=dark?'#fff6df':brightness<152?'#071b2b':'#113549';
+  const {dark,ink}=inkOn(sky);
   const reflection=clamp(sun*.97+glow*.94+.02*(1-nightfall));
   const color=(a,b,c)=>rgb(channels(a).map((v,k)=>mix(mix(v,channels(b)[k],blue),channels(c)[k],1-daylight)));
   const label=Math.abs(e+.833)<.42 ? (east?'Sunrise':'Sunset') : e< -12 ? 'Night' :
@@ -5708,13 +5717,15 @@ function moonDisk(ctx,l,x,y,r) {
   ctx.translate(x,y);
   ctx.rotate(l.phase.tilt);
   // A trace of deep blue on the unlit hemisphere defines the round edge.
-  ctx.globalAlpha=.58*l.moon;
+  // Both sides arrive early in the dusk. Otherwise only the lit part shows.
+  const presence=Math.sqrt(l.moon);
+  ctx.globalAlpha=.58*presence;
   ctx.fillStyle='#0c2445';
   ctx.beginPath();ctx.arc(0,0,r,0,tau);ctx.fill();
   // The terminator is a projected semicircle. Signed width goes from +r
   // at new moon, through zero at the quarters, to -r at full moon.
   const edge=r*(1-2*l.phase.fraction);
-  ctx.globalAlpha=l.moon;
+  ctx.globalAlpha=presence;
   ctx.fillStyle='#fff2cf';
   ctx.shadowColor='#ffecb964';
   ctx.shadowBlur=r*.34;
