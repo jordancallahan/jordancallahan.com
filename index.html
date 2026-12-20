@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Jordan Callahan</title>
+<meta name="description" content="Jordan Callahan, California.">
+<meta name="theme-color" content="#0a1022">
+<link rel="canonical" href="https://www.jordancallahan.com/">
+<meta property="og:title" content="Jordan Callahan">
+<meta property="og:url" content="https://www.jordancallahan.com/">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://www.jordancallahan.com/share.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400;500&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="sky" aria-hidden="true"></canvas>
+<main>
+  <h1>Jordan Callahan</h1>
+  <div class="day">
+    <p id="caption">The California sky</p>
+    <div class="line">
+      <span class="mark" id="rise"></span>
+      <span class="mark" id="set"></span>
+      <input id="time" type="range" min="0" max="1439" step="1" value="720" aria-label="Time of day in California">
+    </div>
+  </div>
+</main>
+<script type="module" src="main.js"></script>
+</body>
+</html>
