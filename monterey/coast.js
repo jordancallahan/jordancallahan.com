@@ -5799,21 +5799,342 @@ function drawSky(ctx,l,w,h,horizon,x,y,r,mark) {
   const wide = {
     w:1586, h:992, horizon:628, pin:[1008,836,65], sun:1304, radius:101,
     shore:'M980 632 L1586 628 V991 H1263 L1192 963 1165 952 1263 934 1300 928 1268 898 1199 885 1180 860 1161 836 1134 826 1000 812 868 809 799 820 637 848 473 835 374 811 223 791 167 770 317 747 345 725 518 716 612 691 799 660 980 640Z M1273 870 L1301 852 1338 844 1373 873 1309 882Z M1374 866 L1398 854 1423 864 1402 870Z ',
+    flood:'M980 632 L1586 628 V991 H1263 L1192 963 1165 952 1263 934 1300 928 1268 898 1199 885 1180 860 1161 836 1134 826 1000 812 868 809 799 820 637 848 473 835 374 811 223 791 167 770 317 747 345 725 518 716 612 691 799 660 980 640ZM1060 816 H1586 V992 H1060ZM100 686 H712 V782 H100Z',
     breakers:[[1335,864,143,20],[1231,923,178,27],[1138,986,210,34],[369,745,80,7]]
   };
   const tall = {
     w:852, h:1846, horizon:1281, pin:[552,1441,57], sun:689, radius:99,
     shore:'M515 1282 L852 1280 V1594 L805 1580 707 1554 652 1523 709 1503 655 1470 618 1430 557 1423 480 1424 386 1443 284 1445 123 1413 108 1385 242 1360 312 1344 364 1316 440 1299 515 1291Z M692 1467 L718 1444 742 1442 763 1462 729 1468Z ',
+    flood:'M515 1282 L852 1280 V1594 L805 1580 707 1554 652 1523 709 1503 655 1470 618 1430 557 1423 480 1424 386 1443 284 1445 123 1413 108 1385 242 1360 312 1344 364 1316 440 1299 515 1291ZM606 1424 H852 V1600 H606ZM70 1322 H410 V1396 H70Z',
     breakers:[[727,1458,83,17],[666,1501,99,19],[617,1545,101,18],[204,1365,55,6]]
   };
-  for (const print of [wide, tall]) print.clip = new Path2D(print.shore);
+  for (const print of [wide, tall]) { print.clip = new Path2D(print.shore); print.open = new Path2D(print.flood); }
 
   let scene, width, height, sx, sy, ox, oy, dpr, sunX, radius;
   let time = 0, gust = 0, wind = 0, last = 0, frame = 0;
   let visible = true, paused = reduce.matches;
   const touches = [];
 
-    const printLayer=root.querySelector('.horizon');
+  // The predicted tide at Monterey, worked out on the page from NOAA's published
+// harmonic constants for station 9413450. Nothing is fetched. All instants use
+// Unix milliseconds. Heights are feet above mean lower low water.
+// https://tidesandcurrents.noaa.gov/harcon.html?id=9413450
+// Astronomical arguments and nodal corrections follow Schureman (1958),
+// Manual of Harmonic Analysis and Prediction of Tides.
+const MontereyTide = (() => {
+  const rad = Math.PI/180;
+  const {sin,cos,tan,acos,atan,atan2,sqrt} = Math;
+  // Mean sea level above the zero, then the lowest and highest tides expected
+  // from astronomy alone, as published with the station's datums.
+  const mean = 2.83, lowest = -1.94, highest = 7.069;
+  // Amplitude in feet, Greenwich phase lag in degrees, then multiples of
+  // T, s, h, p, p1 and a constant in degrees, then the nodal correction.
+  const parts = [
+    [1.611,181.3, 2,-2, 2, 0,0,   0,'m2'], // M2
+    [1.201,219.6, 1, 0, 1, 0,0,  90,'k1'], // K1
+    [ .751,203.5, 1,-2, 1, 0,0, -90,'o1'], // O1
+    [ .427,180.1, 2, 0, 0, 0,0,   0],      // S2
+    [ .377,215.8, 1, 0,-1, 0,0, -90],      // P1
+    [ .367,155.0, 2,-3, 2, 1,0,   0,'m2'], // N2
+    [ .203,198.5, 0, 0, 1, 0,0,   0],      // Sa, the yearly rise and fall
+    [ .135,194.8, 1,-3, 1, 1,0, -90,'o1'], // Q1
+    [ .121,170.6, 2, 0, 2, 0,0,   0,'k2'], // K2
+    [ .072,160.9, 2,-3, 4,-1,0,   0,'m2'], // Nu2
+    [ .072,232.3, 1, 1, 1,-1,0,  90,'j1'], // J1
+    [ .066,264.6, 0, 0, 2, 0,0,   0],      // Ssa
+    [ .046,125.4, 2,-4, 2, 2,0,   0,'m2'], // 2N2
+    [ .043,114.7, 2,-4, 4, 0,0,   0,'m2'], // Mu2
+    [ .043,224.9, 1,-1, 1, 0,0,  90,'m1'], // M1
+    [ .036,213.4, 2,-1, 2,-1,0, 180,'l2'], // L2
+    [ .036,246.4, 1, 2, 1, 0,0,  90,'oo'], // OO1
+    [ .036,138.1, 0, 2, 0, 0,0,   0,'mf'], // Mf
+    [ .026,317.1, 1, 0, 0, 0,0, 180],      // S1
+    [ .023,197.0, 1,-3, 3,-1,0, -90,'o1'], // Rho1
+    [ .023,165.3, 2, 0,-1, 0,1,   0],      // T2
+    [ .016,191.7, 1,-4, 1, 2,0, -90,'o1'], // 2Q1
+    [ .010,213.6, 2,-1, 0, 1,0, 180,'m2'], // Lambda2
+    [ .010,  7.0, 3,-3, 3, 0,0, 180,'m3']  // M3
+  ];
+  // The Moon's orbit tilts and turns over 18.6 years. Each group of lunar
+  // terms swells and shrinks with it, and runs slightly early or late.
+  function nodes(N,p) {
+    N = atan2(sin(N),cos(N));
+    const w = 23.452*rad, i = 5.145*rad;
+    const I = acos(cos(i)*cos(w)-sin(i)*sin(w)*cos(N));
+    const a = atan(cos((w-i)/2)/cos((w+i)/2)*tan(N/2));
+    const b = atan(sin((w-i)/2)/sin((w+i)/2)*tan(N/2));
+    const xi = N-a-b, nu = a-b;
+    const s2 = sin(I)**2, d = sin(2*I), t2 = tan(I/2)**2;
+    const m2 = [cos(I/2)**4/.9154, 2*xi-2*nu];
+    const o1 = [sin(I)*cos(I/2)**2/.38, 2*xi-nu];
+    const P = p-xi;
+    return {
+      m2, o1,
+      m3:[cos(I/2)**6/.8758, 3*xi-3*nu],
+      k1:[sqrt(.8965*d*d+.6001*d*cos(nu)+.1006), -atan(d*sin(nu)/(d*cos(nu)+.3347))],
+      k2:[sqrt(19.0444*s2*s2+2.7702*s2*cos(2*nu)+.0981), -atan(s2*sin(2*nu)/(s2*cos(2*nu)+.0727))],
+      j1:[d/.7214, -nu],
+      oo:[sin(I)*sin(I/2)**2/.0164, -2*xi-nu],
+      mf:[s2/.1578, -2*xi],
+      l2:[m2[0]*sqrt(1-12*t2*cos(2*P)+36*t2*t2), m2[1]-atan2(sin(2*P),1/(6*t2)-cos(2*P))],
+      m1:[o1[0]*sqrt(2.31+1.435*cos(2*P)), xi-nu+atan2(.483*sin(P),cos(P))]
+    };
+  }
+  function height(ms) {
+    const d = ms/86400000-10957.5, c = d/36525; // days and centuries since J2000.0
+    const T = (ms/86400000%1)*360;
+    const s = 218.3165+481267.8813*c, h = 280.4661+36000.7698*c;
+    const p = 83.3535+4069.0137*c, p1 = 282.9384+1.7195*c;
+    const node = nodes((125.0445-1934.1363*c)*rad,p*rad);
+    let sum = mean;
+    for(const [amp,lag,nT,ns,nh,np,n1,k,key] of parts) {
+      const [f,u] = key ? node[key] : [1,0];
+      sum += amp*f*cos((nT*T+ns*s+nh*h+np*p+n1*p1+k-lag)*rad+u);
+    }
+    return sum;
+  }
+  // 0 at the lowest tide, 1 at the highest. Most days stay between.
+  const level = ms => Math.min(1,Math.max(0,(height(ms)-lowest)/(highest-lowest)));
+  return {height,level,mean,lowest,highest};
+})();
+  // The sea level is one number: 0 at the lowest tide, 1 at the highest, and
+  // even steps of water height in between. The print as painted is near 0.5.
+  let tide=.5;
+  const shoreArt = {"wide":[{"name":"widePoint","x":1060,"y":816,"unit":[1,1],"reach":1,"phase":0},{"name":"wideCove","x":100,"y":686,"unit":[1,1],"reach":0.5,"phase":2.4}],"tall":[{"name":"tallPoint","x":606,"y":1424,"unit":[0.55,0.68],"reach":1,"phase":0},{"name":"tallCove","x":70,"y":1322,"unit":[0.55,0.74],"reach":0.5,"phase":2.4}]};
+  const FEATHER=7;
+
+  // If any part of the shore doesn't arrive, the scene goes on with the print as
+  // it was painted, and no tide.
+  const loadShores = choice => Promise.all(shoreArt[choice].map(loadShore)).catch(()=>[]);
+
+  // A picture cut off partway can still pass as loaded. The rows that never came
+  // are one flat color, which the last row of these pictures never is.
+  function whole(picture) {
+    const {data,width:w,height:h}=picture, last=4*w*(h-1);
+    for(let i=last+4;i<data.length;i++) if(data[i]!==data[i-4]) return picture;
+    throw Error('Incomplete picture');
+  }
+
+  // Read the three layers cut by retouch.py into plain arrays.
+  async function loadShore({name,x,y,unit,reach,phase}) {
+    const [ground,sea,relief]=await Promise.all(['ground','sea','relief'].map(async kind=>{
+      const img=new Image();
+      img.src='/monterey/shore/'+name.replace(/[A-Z]/,c=>'-'+c.toLowerCase())+'-'+kind+(kind==='relief'?'.png':'.webp');
+      await img.decode();
+      const c=document.createElement('canvas');
+      c.width=img.naturalWidth; c.height=img.naturalHeight;
+      const g=c.getContext('2d',{willReadFrequently:true});
+      g.drawImage(img,0,0);
+      return whole(g.getImageData(0,0,c.width,c.height));
+    }));
+    const w=ground.width,h=ground.height,n=w*h;
+    const level=new Float32Array(n), grain=new Float32Array(n), pools=new Float32Array(n);
+    for(let i=0;i<n;i++) {
+      level[i]=relief.data[4*i]/255*2-.6;
+      grain[i]=relief.data[4*i+1]/255;
+      pools[i]=relief.data[4*i+2]/255;
+    }
+    const sheet=document.createElement('canvas'), land=document.createElement('canvas');
+    sheet.width=land.width=w; sheet.height=land.height=h;
+    const face=sheet.getContext('2d'), cut=land.getContext('2d');
+    return {x,y,w,h,unit,reach,phase,level,grain,pools,ground:ground.data,sea:sea.data,sheet,land,face,cut,
+      print:face.createImageData(w,h),stencil:cut.createImageData(w,h),
+      dry:new Float32Array(n),away:new Float32Array(n),work:new Float32Array(n),
+      color:new Float32Array(3*n),still:new Float32Array(n),
+      seat:new Int32Array(w+1),from:new Float64Array(w+2),tide:NaN,key:''};
+  }
+
+  // Lay the water over the ground at one sea level.
+  function flood(s,sea) {
+    const near=s.reach;
+    const {w,h,level,grain,pools,ground,sea:open,dry,away,work,color,still,stencil}=s;
+    // Dry land, with a waterline about one pixel soft.
+    for(let i=0;i<work.length;i++) work[i]=clamp((level[i]-sea)*22+.5);
+    for(let y=0,i=0;y<h;y++) for(let x=0;x<w;x++,i++) away[i]=(2*work[i]+work[x?i-1:i]+work[x<w-1?i+1:i])*.25;
+    for(let y=0,i=0;y<h;y++) for(let x=0;x<w;x++,i++)
+      dry[i]=clamp(((2*away[i]+away[y?i-w:i]+away[y<h-1?i+w:i])*.25-.5)*1.5+.5);
+    // Distance from the waterline. Depth is foreshortened on the paper, so a
+    // step down the sheet covers more sea than a step across it. Turf and
+    // cliff tops only hide the sea behind them, so no surf starts there.
+    // A sliver of rock just awash is too small to turn a wave. So is a lone far
+    // rock with little left above water, where the surf would close to an oval.
+    // Rock that rises to a dry top still turns the waves at any tide.
+    const least=17*s.unit[0], lone=near<1?200*s.unit[0]*s.unit[1]:0;
+    const root=r=>{ while(r.up) r=r.up; return r; };
+    const runs=[];
+    let above=[];
+    for(let y=0;y<h;y++) {
+      const row=[];
+      for(let x=0,i=y*w,run=0;x<=w;x++) {
+        if(x<w) still[i+x]=0;
+        if(x<w&&level[i+x]>sea&&level[i+x]<1.3) { run++; continue; }
+        if(run) {
+          const beside=x<w&&level[i+x]>=1.3||x-run>0&&level[i+x-run-1]>=1.3;
+          let held=beside;
+          for(let k=i+x-run;k<i+x&&!held;k++) held=y>0&&level[k-w]>=1.3||y<h-1&&level[k+w]>=1.3;
+          const r={i:i+x-run,a:x-run,b:x,beside,area:run,held,up:null};
+          // Join it to the rock it touches in the row above.
+          for(const q of above) if(q.a<x&&q.b>x-run) {
+            const old=root(q), all=root(r);
+            if(old!==all) { old.up=all; all.area+=old.area; all.held||=old.held; }
+          }
+          row.push(r); runs.push(r);
+        }
+        run=0;
+      }
+      above=row;
+    }
+    for(const r of runs) {
+      const rock=root(r);
+      if((r.b-r.a>=least||r.beside)&&(rock.held||rock.area>=lone)) still.fill(1,r.i,r.i+r.b-r.a);
+    }
+    const across=1/s.unit[0]**2, down=3.2/s.unit[1], FAR=400;
+    for(let x=0;x<w;x++) {
+      let run=FAR;
+      for(let y=0,i=x;y<h;y++,i+=w) { run=still[i]?0:min(FAR,run+down); work[i]=run; }
+      run=FAR;
+      for(let y=h-1,i=x+w*(h-1);y>=0;y--,i-=w) { run=min(work[i],run+down); work[i]=run*run; }
+    }
+    // Lower envelope of parabolas along each row (Felzenszwalb and Huttenlocher).
+    const {seat,from}=s;
+    for(let y=0;y<h;y++) {
+      const o=y*w;
+      let top=0; seat[0]=0; from[0]=-1e9; from[1]=1e9;
+      for(let q=1;q<w;q++) {
+        let cross;
+        for(;;) {
+          const p=seat[top];
+          cross=(work[o+q]-work[o+p]+across*(q*q-p*p))/(2*across*(q-p));
+          if(cross>from[top]) break;
+          top--;
+        }
+        seat[++top]=q; from[top]=cross; from[top+1]=1e9;
+      }
+      for(let q=0,k=0;q<w;q++) {
+        while(from[k+1]<q) k++;
+        const p=seat[k];
+        away[o+q]=sqrt(across*(q-p)*(q-p)+work[o+p]);
+      }
+    }
+    // Take the pixel steps out of that field.
+    for(let pass=0;pass<2;pass++) {
+      for(let y=0,i=0;y<h;y++) for(let x=0;x<w;x++,i++)
+        work[i]=(away[i]*2+away[x>1?i-2:i]+away[x<w-2?i+2:i])*.25;
+      for(let y=0,i=0;y<h;y++) for(let x=0;x<w;x++,i++)
+        away[i]=(work[i]*2+work[y?i-w:i]+work[y<h-1?i+w:i])*.25;
+    }
+    for(let i=0,j=0,k=0;i<dry.length;i++,j+=4,k+=3) {
+      const a=dry[i], up=level[i]-sea, d=away[i]/near, g=grain[i];
+      let r=open[j],gr=open[j+1],b=open[j+2];
+      if(a<1) {
+        // The bed shows through a little where the water is thin.
+        const shoal=.4*exp(min(0,up)*8);
+        r=mix(r,72,shoal);gr=mix(gr,146,shoal);b=mix(b,143,shoal);
+        // Broken surf. It piles up in some corners and leaves others bare,
+        // thinning into threads as it drifts out.
+        const X=(i%w)/s.unit[0], Y=((i/w)|0)/s.unit[1];
+        const heave=.5+.5*sin(X*.043+1.9*sin(Y*.071+.6)+s.phase)*cos(Y*.083-X*.017);
+        const pile=exp(-d/(5+17*heave))*(.42+.86*heave);
+        const foam=smooth(-.05,.09,pile-g)*smooth(.9,.35,d/70);
+        r=mix(r,251,foam);gr=mix(gr,219,foam);b=mix(b,167,foam);
+      }
+      if(a>0) {
+        // Stone the sea has just left is darker, up to the high-water mark.
+        const damp=level[i]<1.3 ? .3*smooth(.15,0,up)+.25*near*smooth(.4,.47,level[i])*smooth(1.04,.93,level[i]+.16*(g-.5))*smooth(0,.08,up) : 0;
+        r=mix(r,ground[j]*(1-damp*1.08),a);
+        gr=mix(gr,ground[j+1]*(1-damp*.9),a);
+        b=mix(b,ground[j+2]*(1-damp),a);
+      }
+      color[k]=r;color[k+1]=gr;color[k+2]=b;
+      still[i]=a*pools[i]*smooth(.0,.05,up);
+      stencil.data[j+3]=255*a;
+    }
+    s.cut.putImageData(stencil,0,0);
+    s.tide=sea; s.key='';
+  }
+
+  // Ink the finished shore for the hour, exactly as the rest of the print is.
+  function tint(s,l) {
+    const key=[...l.light,l.daylight,l.glow].map(v=>v.toFixed(4)).join();
+    if(s.key===key) return;
+    s.key=key;
+    const {w,h,color,still,print:{data}}=s;
+    const [r,g,b,ar,ag,ab]=l.light;
+    const moonlight=(1-l.daylight)*(.62+.43*l.glow);
+    const mirror=[0,1,2].map(k=>.55*l.sky[1][k]+.45*l.sky[2][k]);
+    for(let y=0,i=0,j=0,k=0;y<h;y++) for(let x=0;x<w;x++,i++,j+=4,k+=3) {
+      const red=color[k],green=color[k+1],blue=color[k+2];
+      const silver=moonlight*(2*red+5*green+blue)*.125;
+      const p=.72*still[i];
+      data[j]=mix(red*r+ar+.048*silver,mirror[0],p);
+      data[j+1]=mix(green*g+ag+.107*silver,mirror[1],p);
+      data[j+2]=mix(blue*b+ab+.237*silver,mirror[2],p);
+      // Melt into the surrounding print, except where the paper itself ends.
+      const edge=min(s.x?x+1:FEATHER,s.y?y+1:FEATHER,s.x+w<scene.w?w-x:FEATHER,s.y+h<scene.h?h-y:FEATHER);
+      data[j+3]=edge<FEATHER?255*edge/FEATHER:255;
+    }
+    s.face.putImageData(s.print,0,0);
+  }
+
+  function drawShore(ctx) {
+    for(const s of paper.shores) {
+      if(s.tide!==tide) flood(s,tide);
+      tint(s,light);
+      ctx.drawImage(s.sheet,ox+s.x*sx,oy+s.y*sy,s.w*sx,s.h*sy);
+    }
+  }
+
+  // Each wash leaves the waterline where it is now, so its rings take the
+  // shape of whatever rock is standing. Same pace and pen as the first surf.
+  function surf(ctx,t) {
+    ctx.lineCap='round';
+    for(const s of paper.shores) {
+      const {w,h,away}=s;
+      for(let ring=0;ring<3;ring++) {
+        const f=fract(t*.13+ring/3+s.x*.0013);
+        const line=(8+42*sqrt(f))*s.reach;
+        ctx.strokeStyle=light.foam;
+        ctx.lineWidth=((1-f)*1.9+.7)*(.55+.45*s.reach)*(scene===tall?.8:1);
+        ctx.globalAlpha=sin(PI*f)*(.31+.37*light.daylight);
+        ctx.beginPath();
+        for(let y=1;y<h-2;y++) for(let x=1,i=y*w+1;x<w-3;x+=2,i+=2) {
+          const a=away[i]-line,b=away[i+2]-line,c=away[i+w]-line,d=away[i+w+2]-line;
+          const code=(a>0)|(b>0)<<1|(d>0)<<2|(c>0)<<3;
+          if(!code||code===15) continue;
+          // Long arcs with real gaps between them, slowly changing places.
+          const X=x/s.unit[0], Y=y/s.unit[1];
+          if(sin(X*.031+Y*.052-t*.23+ring*2.1+s.phase)+.45*sin(X*.11-Y*.13-t*.5+ring)+.3*cos(X*.34+Y*.4)<.12) continue;
+          // Leave off where two washes meet, or they would close to a point.
+          if(Math.hypot((b-a+d-c)*.25*s.unit[0],(c-a+d-b)*.5*s.unit[1]/3.2)<.72) continue;
+          // One step of a contour trace: cut the cell where the line crosses.
+          const px=s.x+x+.5,py=s.y+y+.5, cuts=[];
+          if((a>0)!==(b>0)) cuts.push(px+2*a/(a-b),py);
+          if((b>0)!==(d>0)) cuts.push(px+2,py+b/(b-d));
+          if((c>0)!==(d>0)) cuts.push(px+2*c/(c-d),py+1);
+          if((a>0)!==(c>0)) cuts.push(px,py+a/(a-c));
+          for(let q=0;q+3<cuts.length;q+=4){ctx.moveTo(cuts[q],cuts[q+1]);ctx.lineTo(cuts[q+2],cuts[q+3]);}
+        }
+        ctx.stroke();
+      }
+    }
+    // Nothing on the moving layer may cross dry ground.
+    ctx.globalAlpha=1;
+    ctx.globalCompositeOperation='destination-out';
+    for(const s of paper.shores) ctx.drawImage(s.land,s.x,s.y);
+    ctx.globalCompositeOperation='source-over';
+  }
+
+  // Where the sea stands in the picture. The drawing covers the lowest tide to
+  // the highest, but most days use only the middle of that. This curve opens up
+  // the middle, so an ordinary day's low water bares the ledge and its high
+  // water covers it. The rare tides beyond still go further, never in reverse.
+  const LOW=0, HIGH=5.34; // an average day's lower low and higher high water, feet
+  const seaAt=ms=>.5+.5*Math.tanh(1.15*(2*(MontereyTide.height(ms)-LOW)/(HIGH-LOW)-1));
+  // Redrawing the shore takes some work. Steps this small can't be seen, and
+  // come about every 20 seconds at the fastest.
+  const seaLevel=ms=>Math.round(400*seaAt(ms))/400;
+
+  const printLayer=root.querySelector('.horizon');
   const backdrop=printLayer.getContext('2d');
   const panel=host.querySelector('.timeline');
   const guide=null;
@@ -5828,7 +6149,7 @@ function drawSky(ctx,l,w,h,horizon,x,y,r,mark) {
     if(!prints.has(choice)) {
       const img=new Image();
       img.src=art.dataset[choice];
-      prints.set(choice,img.decode().then(()=>preparePaper(img,geometry)));
+      prints.set(choice,Promise.all([img.decode(),loadShores(choice)]).then(([,shores])=>Object.assign(preparePaper(img,geometry),{shores})));
     }
     return prints.get(choice);
   }
@@ -5887,6 +6208,7 @@ function drawSky(ctx,l,w,h,horizon,x,y,r,mark) {
     guide?.end();
     paper.shade(l);
     backdrop.drawImage(paper.surface,ox,oy,scene.w*sx,scene.h*sy);
+    drawShore(backdrop);
     paint();
     if (!host.hasAttribute('data-drawn')) host.setAttribute('data-drawn','');
   }
@@ -5894,6 +6216,7 @@ function drawSky(ctx,l,w,h,horizon,x,y,r,mark) {
   function readTime(ms) {
     const date=dayInfo;
     light=getLight(ms,date);
+    tide=seaLevel(ms);
     host.style.setProperty('--ink',light.ink);
     host.toggleAttribute('data-dark',light.dark);
     if(panel) {
@@ -5992,7 +6315,8 @@ function drawSky(ctx,l,w,h,horizon,x,y,r,mark) {
     const depth = scene === wide ? 361 : 300;
     const spacing = scene === wide ? 64 : 52;
     ctx.save();
-    ctx.clip(scene.clip, 'evenodd');
+    if(paper.shores.length) ctx.clip(scene.open);
+    else ctx.clip(scene.clip, 'evenodd');
     ctx.lineCap = 'round';
     for (let i=0; i<spacing; i++) {
       const z = (i + .8) / spacing;
@@ -6042,7 +6366,7 @@ function drawSky(ctx,l,w,h,horizon,x,y,r,mark) {
     }
 
     // The leading edge of each wash breaks into individual streaks around the rocks.
-    for (const [x,y,rx,ry] of scene.breakers) {
+    if(!paper.shores.length) for (const [x,y,rx,ry] of scene.breakers) {
       for (let ring=0;ring<3;ring++) {
         const f=fract(t*.13 + ring/3 + x*.015);
         const rad=.4+.95*sqrt(f);
@@ -6081,6 +6405,7 @@ function drawSky(ctx,l,w,h,horizon,x,y,r,mark) {
         ctx.stroke();
       }
     }
+    surf(ctx,t);
     ctx.restore();
   }
 
@@ -6191,7 +6516,7 @@ function drawSky(ctx,l,w,h,horizon,x,y,r,mark) {
   }
   button.addEventListener('click',()=>{paused=!paused;sync()});
   root.addEventListener('pointerdown', e=>{
-    if(paused || button.contains(e.target) || !e.isPrimary || e.button!==0) return;
+    if(paused || e.target.closest('button') || !e.isPrimary || e.button!==0) return;
     const bounds=root.getBoundingClientRect();
     const x=(e.clientX-bounds.left-ox)/sx, y=(e.clientY-bounds.top-oy)/sy;
     gust=1.45;
