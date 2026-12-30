@@ -5591,6 +5591,16 @@ function inkOn(sky) {
   return {dark,ink:dark?'#fff6df':brightness<152?'#071b2b':'#113549'};
 }
 
+// The afternoon disc warms through gold and orange on its way to vermilion.
+// A straight blend from ivory to vermilion turns pink against the blue sky.
+const discs=[[2,'e74d26'],[6,'f4702f'],[10,'ff9f45'],[15,'ffd07c'],[21,'fff8db']];
+function afternoon(e,dusk) {
+  const idx=max(1,discs.findIndex(row=>row[0]>=min(21,e)));
+  const [low,from]=discs[idx-1],[top,to]=discs[idx],u=clamp((e-low)/(top-low));
+  const warm=channels(from).map((v,k)=>mix(v,channels(to)[k],u));
+  return rgb(warm.map((v,k)=>mix(v,channels('ff653e')[k],dusk)));
+}
+
 // Lighting is computed from the same block print at every hour. The thin
 // paper grain and ink contours stay registered as the light moves.
 function getLight(ms,date) {
@@ -5618,7 +5628,7 @@ function getLight(ms,date) {
     e< -6 ? 'Blue hour' : e<-.833 ? (east?'Dawn':'Dusk') : e<6 ? 'Golden hour' : abs(ms-date.noon)<30*PacificSun.minute?'Midday':ms<date.noon?'Morning':'Afternoon';
   return {ms,phase,glow,e,east,sky,light,sun,moon,nightPart,dayPart,daylight,ink,dark,label,reflection,
     altitude:clamp((e+.833)/(date.peak+.833)), golden,
-    sunColor:east?color('ff7734','fff8db','ff7041'):color('e74d26','fff8db','ff653e'),
+    sunColor:east?color('ff7734','fff8db','ff7041'):afternoon(e,1-daylight),
     gleam:color('fff0bd','ffffed','e0f4ff'), copper:color('ff884d','fdf7cb','84beea'),
     foam:color('fff3d2','f5fff7','a0c5e4'), seaLine:color('ffca89','ecfaff','81b6df'),
     litInk:color('eee8ce','e1fafb','78a7c5'), darkInk:color('113844','11404b','061834'),

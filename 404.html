@@ -114,17 +114,41 @@ const {max,min} = Math;
 const clamp = a => max(0,min(1,a));
 const {elevation,east} = PacificSun.position(Date.now());
 const {sky,light} = palette(elevation,east);
-const land = [0,1,2].map(i=>min(255,light[i]*255+light[i+3]));
 const style = document.documentElement.style;
+const put = (key,values) => style.setProperty('--first-'+key,rgb(values.map(v=>v*255)));
 style.setProperty('--first-ink',inkOn(sky).ink);
 style.setProperty('--first-top',rgb(sky[0]));
-// The tint is multiplied into the print, so allow for the cream of its paper.
-const paper = [.97,.9,.79];
-['a','b','c','d'].forEach((key,i)=>{
-  const tint=sky[i].map((v,k)=>v/paper[k]), fit=255/max(255,...tint); // Keep the hue.
-  style.setProperty('--first-'+key,rgb(tint.map(v=>v*fit)));
+// Each sky color divided by the paper printed there gives the tint. A value
+// under one is multiplied in. Over one, a color dodge lifts the paper to it.
+const tint = (key,values) => {
+  put(key,values.map(v=>min(1,v)));
+  put(key+'-lift',values.map(v=>1-1/max(1,v)));
+};
+// The paper yellows toward the horizon. Its red, green and blue are sampled down
+// the printed sky. A squarer window crops the top, so allow for that as well.
+const samples = [[0,.985,.896,.755],[.4,.985,.905,.77],[.57,.985,.902,.761],[.7,.99,.888,.723],
+  [.8,.99,.861,.663],[.9,.98,.825,.6],[1.01,.963,.82,.6]];
+const ratio = innerWidth/innerHeight||1, tall = ratio<1.04;
+const zoom = tall ? max(1,ratio*2.167) : min(1.105,max(1,ratio*.6255));
+const crop = (tall?1:.727)*(1-1/zoom);
+function paper(depth) {
+  const at = crop+(1-crop)*depth, i = max(1,samples.findIndex(row=>row[0]>at));
+  const [from,...a] = samples[i-1], [to,...b] = samples[i];
+  return a.map((v,k)=>mix(v,b[k],(at-from)/(to-from)));
+}
+const tints = [0,.57,.865,1].map((depth,i)=>{
+  const ground = paper(depth);
+  return sky[i].map((v,k)=>v/255/ground[k]);
 });
-style.setProperty('--first-land',rgb(land));
+tints.forEach((values,i)=>tint('abcd'[i],values));
+tint('land',light.slice(0,3));
+// The blue hour and a middling moon also add a little light to the ground.
+const silver = 82*(1-smooth(-10,5,elevation));
+const glow = [.048,.107,.237].map((v,k)=>(light[k+3]+v*silver)/255);
+put('glow',glow);
+// The far hills stand in front of the sky but take the light of the land. Turn
+// one tint into the other for their own blue-gray.
+put('hills',[.35,.47,.55].map((ink,k)=>min(1,(light[k]+glow[k]/ink)/tints[3][k])));
 })();</script>
   <meta name="robots" content="noindex">
   <link rel="preload" href="/monterey/caslon.woff2" as="font" type="font/woff2" crossorigin>
@@ -219,6 +243,11 @@ style.setProperty('--first-land',rgb(land));
 }
 #daylight .motion:hover::before, #daylight .motion:focus-visible::before { background: #fff9e8 }
 #daylight .motion:focus-visible { outline: 2px solid #a66438; outline-offset: 1px }
+/* After dark the disc drops back into the scene and the mark takes the color of the name. */
+#daylight[data-dark] .motion { color: #fff6df }
+#daylight[data-dark] .motion::before { background: #fff6df24 }
+#daylight[data-dark] .motion:hover::before, #daylight[data-dark] .motion:focus-visible::before { background: #fff6df3d }
+#daylight[data-dark] .motion:focus-visible { outline-color: #fff6df }
 #daylight .motion svg { position: relative }
 #daylight .motion[data-paused=true] .pause,
 #daylight .motion:not([data-paused=true]) .play { display: none }
@@ -229,31 +258,54 @@ style.setProperty('--first-land',rgb(land));
   #daylight h1 { font-size: min(24cqw, 14cqh); top: 20%; white-space: normal; line-height: .98 }
 }
 /* The print sits under the canvases, tinted for the hour by firstpaint.js. The
-   scene fades in over it. With no script the print keeps its daylight colors. */
+   scene fades in over it. With no script the print keeps its daylight colors.
+   Until the print has downloaded, the last three layers stand in for it with
+   plain sea, a headland and paper. The ::before takes the tint of the sky back off
+   the far hills. Every layer covers the whole window and changes
+   at a color stop. A layer cut off at the horizon leaves a thin line on some screens. */
 html, body, #daylight { background: var(--first-top, #faf3e5) }
 #daylight:not([data-drawn]) .motion { display: none }
 #daylight:not([data-drawn]) h1 { color: var(--first-ink, #143848) }
 #daylight .landscape {
-  --horizon: 63%;
+  --horizon: clamp(63.3cqh, 46cqh + 10.82cqw, 65.1cqh);
+  --print: url('/monterey/coast.webp');
+  --b: calc(var(--horizon)*.57);
+  --c: calc(var(--horizon)*.865);
+  --hills: 43cqw 7cqh at 23cqw var(--horizon);
   background:
-    linear-gradient(var(--first-a, #fff), var(--first-b, #fff) calc(var(--horizon)*.57),
-      var(--first-c, #fff) calc(var(--horizon)*.865), var(--first-d, #fff) var(--horizon),
-      var(--first-land, #fff) calc(var(--horizon) + 2%)),
-    url('/monterey/coast.webp') 32% 46% / cover no-repeat;
-  background-blend-mode: multiply;
+    linear-gradient(#000 var(--horizon), var(--first-glow, #000) 0),
+    linear-gradient(var(--first-a, #fff), var(--first-b, #fff) var(--b), var(--first-c, #fff) var(--c),
+      var(--first-d, #fff) var(--horizon), var(--first-land, #fff) 0),
+    linear-gradient(var(--first-a-lift, #000), var(--first-b-lift, #000) var(--b), var(--first-c-lift, #000) var(--c),
+      var(--first-d-lift, #000) var(--horizon), var(--first-land-lift, #000) 0),
+    var(--print) 32% 46% / cover no-repeat,
+    linear-gradient(#0000 var(--horizon), #1f5f78 0),
+    radial-gradient(var(--hills), #7199a5 81%, #0000 82%),
+    linear-gradient(#fbe5c2 var(--b), #f6d199 var(--horizon));
+  background-blend-mode: screen, multiply, color-dodge, normal, normal, normal, normal;
 }
+#daylight .landscape::before {
+  position: absolute;
+  content: "";
+  inset: 0;
+  background: linear-gradient(#0000 var(--horizon), #fff 0),
+    radial-gradient(var(--hills), var(--first-hills, #fff) 50%, #fff);
+  mix-blend-mode: multiply;
+}
+#daylight[data-drawn] .landscape::before { visibility: hidden; transition: visibility 0s .6s }
 #daylight canvas { transition: opacity .6s }
 #daylight:not([data-drawn]) canvas { opacity: 0 }
 @media (prefers-reduced-motion: reduce) { #daylight canvas { transition: none } }
+/* The scene flattens the print in a wide window, so the first paint does too. */
+@media (min-aspect-ratio: 1767/1000) {
+  #daylight .landscape { background-size: auto, auto, auto, 100% 110.5%, auto, auto, auto }
+}
 @media (max-aspect-ratio: 26/25) {
   #daylight .landscape {
-    --horizon: 69%;
-    background-image:
-      linear-gradient(var(--first-a, #fff), var(--first-b, #fff) calc(var(--horizon)*.57),
-        var(--first-c, #fff) calc(var(--horizon)*.865), var(--first-d, #fff) var(--horizon),
-        var(--first-land, #fff) calc(var(--horizon) + 2%)),
-      url('/monterey/coast-tall.webp');
-    background-position: 0 0, 32% 69.7%;
+    --horizon: 69.4cqh;
+    --print: url('/monterey/coast-tall.webp');
+    --hills: 48cqw 5cqw at 22cqw var(--horizon);
+    background-position: 0 0, 0 0, 0 0, 32% 69.7%, 0 0, 0 0, 0 0;
   }
 }
 
@@ -269,9 +321,36 @@ html, body, #daylight { background: var(--first-top, #faf3e5) }
   font: 17px/1.5 "Helvetica Neue", Helvetica, Arial, sans-serif;
   color: var(--first-ink, #143848);
 }
-#daylight .lost a { color: inherit; text-underline-offset: .22em; text-decoration-thickness: 1px }
+#daylight .lost a { display: inline-block; color: inherit; text-underline-offset: .22em; text-decoration-thickness: 1px }
 #daylight .lost a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px }
 @container (aspect-ratio < .7) { #daylight .lost { top: 35% } }
+/* Nothing is drawn over this print, so a squarer window can show more of its
+   sky and keep the cypress below the text. */
+@media (max-aspect-ratio: 26/25) {
+  #daylight .landscape {
+    --horizon: max(69.4cqh, 57cqh + 26.9cqw);
+    background-position: 0 0, 0 0, 0 0, 32% 57%, 0 0, 0 0, 0 0;
+  }
+}
+/* The wide print has no sky to spare. In a small window, stack the text to the
+   right of the cypress, flush with the end of the heading. When a visitor has
+   enlarged their text, 1em is more than --size and the text moves right to
+   match, instead of growing back into the branches. */
+@container (aspect-ratio >= 1.04) and ((height < 600px) or (width < 900px)) {
+  #daylight .lost {
+    --size: clamp(14px, 4.4cqh, 17px);
+    --end: calc(50% - min(42.6cqh, 28.9cqw));
+    left: auto;
+    right: max(16px, calc(var(--end) - 20*(1em - var(--size))));
+    width: auto;
+    transform: none;
+    text-align: right;
+    font-size: var(--size);
+  }
+  #daylight .lost a { display: block; width: fit-content; margin-left: auto }
+}
+@container (aspect-ratio >= 1.04) and (aspect-ratio < 1.4) { #daylight .lost { --end: calc(50% - 31.6cqw) } }
+@container (aspect-ratio >= 1.04) and ((width < 520px) or (height < 260px)) { #daylight .lost { --end: 16px } }
   </style>
 </head>
 <body>
