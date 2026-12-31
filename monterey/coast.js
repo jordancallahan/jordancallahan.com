@@ -6218,6 +6218,7 @@ const MontereyTide = (() => {
     light=getLight(ms,date);
     tide=seaLevel(ms);
     host.style.setProperty('--ink',light.ink);
+    document.documentElement.style.setProperty('--first-top',rgb(light.sky[0]));
     host.toggleAttribute('data-dark',light.dark);
     if(panel) {
       const display=PacificSun.format(ms);
@@ -6447,14 +6448,141 @@ const MontereyTide = (() => {
     ctx.restore();
   }
 
-  // Two distant gulls. The second one lags, banking and gliding on a different rhythm.
-  function gull(i,t) {
-    const cycle=fract((t-i*1.55)/39+.675);
+  // Everything here runs on `time`, the seconds of moving picture someone has
+  // actually watched. It stops when the page is paused, hidden or scrolled away,
+  // and never starts with reduced motion.
+  let dice=Date.now()>>>0;
+  function chance(from,to) { // mulberry32
+    dice=dice+0x6D2B79F5>>>0;
+    let n=Math.imul(dice^dice>>>15,1|dice);
+    n=n+Math.imul(n^n>>>7,61|n)^n;
+    return from+(to-from)*((n^n>>>14)>>>0)/2**32;
+  }
+
+  // The gulls. The first flight is the one the page has always opened on. After
+  // it leaves, each new one has its own direction, company, pace and height,
+  // with a spell of empty sky in between.
+  let flight={start:-.675*39,pace:39,birds:2,lag:1.55,depth:.43,sway:0,back:false,rest:9};
+  function gulls(t) {
+    const over=flight.start+flight.pace+flight.lag*(flight.birds-1);
+    if(t>over+flight.rest && !flock) {
+      const company=chance(0,1);
+      flight={start:t,pace:chance(31,47),birds:company<.38?1:company<.84?2:3,lag:chance(1.2,3.4),
+        depth:chance(.2,.5),sway:chance(0,tau),back:chance(0,1)<.5,rest:chance(5,24)};
+    }
+    if(light.e>-7) for(let i=0;i<flight.birds;i++) gull(i,t,flight);
+  }
+
+  // The reward for staying: a line of brown pelicans low over the water. They
+  // follow the coast out of sight behind the far point, or come from there.
+  // Most visits end before the first line. After it they are 8 to 20 minutes apart.
+  // near and far are heights below the horizon, and size is a bird's against them.
+  // point is the painted skyline of the far point, traced from each print. The
+  // birds go behind it, and the route ends where all of a bird is out of sight.
+  const routes=new Map([
+    [wide,{near:142,far:[500,36],size:.165,point:'M470 720V641L500 646 506 645 512 639 522 643 520 650 527 652 530 649 535 649 537 654 543 657 548 661 551 667 558 668 566 669 572 665 577 667 583 671 590 673 592 669 600 666 605 665 612 667 616 669 618 673 626 674 631 678 640 677 646 677 652 679 660 678 674 679 681 680 690 682 692 683 640 684 576 689 560 704Z'}],
+    [tall,{near:108,far:[282,22],size:.225,point:'M255 1350V1284L266 1282 276 1281 284 1286 290 1291 295 1290 301 1294 302 1298 308 1297 310 1300 316 1304 319 1310 326 1310 331 1308 334 1311 339 1312 342 1310 347 1309 351 1313 357 1314 361 1317 367 1316 380 1318 398 1319 410 1319 398 1320 365 1321 358 1323 333 1325 300 1338Z'}]
+  ]);
+  for(const route of routes.values()) route.sight=new Path2D('M-9999-9999H9999V9999H-9999Z'+route.point);
+  const PASSAGE=29;
+  let flock=null, due=chance(90,240);
+  function sendPelicans(t,out=chance(0,1)<.6) {
+    flock={start:t,birds:Math.round(chance(5.6,9.4)),out,turn:chance(0,tau),steps:[0]};
+    // Nobody keeps perfect spacing.
+    while(flock.steps.length<flock.birds) flock.steps.push(flock.steps.at(-1)+chance(.56,.84));
+    due=t+chance(480,1200);
+  }
+  function pelicans(t) {
+    if(!flock && t>due) {
+      if(light.e>-1) sendPelicans(t);
+      else due=t+chance(60,180); // They roost after dark.
+    }
+    if(!flock) return;
+    if(t-flock.start>PASSAGE+flock.steps.at(-1)) { flock=null; return; }
+    const route=routes.get(scene), [farX,far]=route.far;
+    const edge=(width-ox)/sx+route.near*route.size*1.1;
+    const dusk=smooth(-6,-2,light.e);
+    const inks=['b3a688','f7ead0','2b3a41','c39a5c','0b2a3c'].map(hex=>
+      rgb(channels(hex).map((v,k)=>v*light.light[k]+light.light[k+3])));
+    ctx.save();
+    ctx.clip(route.sight,'evenodd');
+    const line=flock.steps.map((step,i)=>{
+      const u=(t-flock.start-step)/PASSAGE;
+      return {i,u,way:flock.out?u:1-u};
+    }).filter(({u})=>u>0&&u<1);
+    // Farthest first.
+    line.sort((a,b)=>b.way-a.way);
+    for(const {i,way} of line) {
+      // Even steps along the way shrink with distance, as they would at sea.
+      const below=mix(route.near**-.5,far**-.5,way)**-2;
+      const x=farX+(edge-farX)*(below-far)/(route.near-far);
+      const y=scene.horizon+below*(1+.05*sin(way*9+flock.turn)*sin(PI*way));
+      // Each bird rises and dips where the one ahead of it did.
+      const lift=.62+.3*sin(way*31+flock.turn)+.2*sin(way*13-flock.turn);
+      ctx.globalAlpha=dusk;
+      pelican(x,y,below*route.size,lift,t-.17*i,i,inks);
+    }
+    ctx.restore();
+  }
+
+  // A small solid bird, turned to its heading and flattened onto the paper.
+  // Lengths are in half wingspans: forward, to its right, and up.
+  function pelican(x,y,size,lift,t,i,[wing,head,shade,bill,sea]) {
+    const ahead=flock.out?-.84:.84, away=flock.out?.54:-.54;
+    const at=(f,s,u)=>[(f*ahead+s*away)*size,-(u*.95+(f*away-s*ahead)*.3)*size];
+    const shape=(ink,...points)=>{
+      ctx.beginPath();
+      for(const p of points) ctx.lineTo(...at(...p));
+      ctx.closePath();
+      ctx.fillStyle=ink; ctx.fill();
+    };
+    const stroke=(ink,thick,...points)=>{
+      ctx.beginPath();
+      for(const p of points) ctx.lineTo(...at(...p));
+      ctx.strokeStyle=ink; ctx.lineWidth=thick*size; ctx.stroke();
+    };
+    // A few beats, then a long glide on bowed wings. The beat runs down the line.
+    const spell=fract(t/4.9)*4.9;
+    const work=smooth(0,.3,spell)*smooth(2.15,1.6,spell);
+    const beat=spell*tau*2.15;
+    const arm=.13+work*.62*sin(beat), hand=-.2+work*(.16+.78*sin(beat-.85));
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.scale(sy/sx,1);
+    ctx.lineCap=ctx.lineJoin='round';
+    // Its dark reflection keeps it close to the water.
+    const alpha=ctx.globalAlpha;
+    ctx.globalAlpha=alpha*.42*clamp(1.25-lift*.55);
+    ctx.beginPath();
+    ctx.ellipse(0,size*.1,size*.72,size*.075,0,0,tau);
+    ctx.fillStyle=sea; ctx.fill();
+    ctx.globalAlpha=alpha;
+    ctx.translate(0,-lift*size);
+    const side=s=>{
+      const up=.05+.45*sin(arm), out=.06+.42*cos(arm), tip=up+.55*sin(hand), end=out+.55*cos(hand);
+      shape(shade,[.17,.05*s,.05],[.27,out*s,up],[.03,end*s,tip],[-.12,end*.93*s,tip-.02],[-.17,out*s,up-.02],[-.2,.05*s,.03]);
+      shape(wing,[.17,.05*s,.06],[.27,out*s,up+.01],[.05,mix(out,end,.8)*s,mix(up,tip,.8)],[.02,out*s,up],[-.05,.05*s,.05]);
+    };
+    const far=ahead<0?1:-1;
+    side(far);
+    stroke(shade,.21,[-.3,0,0],[.14,0,.01]);
+    stroke(shade,.1,[-.5,0,.01],[-.3,0,.01]);
+    stroke(bill,.055,[.36,0,.07],[.78,0,-.03]);
+    stroke(head,.12,[.2,0,.05],[.34,0,.09]);
+    side(-far);
+    ctx.restore();
+  }
+
+  // One gull of a flight. The others lag behind it, banking and gliding on a different rhythm.
+  function gull(i,t,flight) {
+    const along=(t-flight.start-i*flight.lag)/flight.pace;
+    if(along<0 || along>1) return;
+    const cycle=flight.back?1-along:along;
     const x=width*(cycle*1.27-.11);
     const horizon=scene.horizon*sy+oy;
     const tree=oy+sy*(scene===tall?930:285);
     const low=tree-.016*height;
-    const y=low+(horizon-low)*(.43+.09*sin(8*cycle)) * clamp((cycle-.34)*2.85)
+    const y=low+(horizon-low)*(flight.depth+.09*sin(8*cycle+flight.sway)) * clamp((cycle-.34)*2.85)
       + sin(cycle*22+i)*height*.014-i*height*.03*clamp((cycle-.32)*3);
     const span=max(9,min(width*.014, height*.021))*(1-i*.22)*(.86+.14*cos(cycle*7));
     const beat=clamp(1.6*cos(1.24*t-.6*i)-.46);
@@ -6486,9 +6614,10 @@ const MontereyTide = (() => {
     ctx.clearRect(0,0,canvas.width,canvas.height);
     ctx.setTransform(sx*dpr,0,0,sy*dpr,ox*dpr,oy*dpr);
     ocean(time+wind*.32);
+    pelicans(time);
     pennant(time+wind);
     ctx.setTransform(dpr,0,0,dpr,0,0);
-    if(light.e>-7) {gull(0,time); gull(1,time);}
+    gulls(time);
   }
 
   function tick(now) {
@@ -6523,7 +6652,7 @@ const MontereyTide = (() => {
     if(y>scene.horizon) touches.push({x,y,at:time});
     if (touches.length>5) touches.shift();
   });
-  reduce.addEventListener('change',()=>{paused=reduce.matches;sync()});
+  reduce.addEventListener('change',()=>{paused=reduce.matches;if(paused){flock=null;paint()}sync()});
   document.addEventListener('visibilitychange',sync);
   new IntersectionObserver(([item])=>{visible=item.isIntersecting;sync()}).observe(root);
   new ResizeObserver(layout).observe(root);
