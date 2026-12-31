@@ -150,6 +150,7 @@ put('glow',glow);
 // one tint into the other for their own blue-gray.
 put('hills',[.35,.47,.55].map((ink,k)=>min(1,(light[k]+glow[k]/ink)/tints[3][k])));
 })();</script>
+  <meta http-equiv="Content-Security-Policy" content="connect-src https://script.google.com https://script.googleusercontent.com; form-action 'none'">
   <meta name="description" content="The Monterey coast, in Pacific time.">
   <link rel="canonical" href="https://jordancallahan.com/">
   <meta property="og:type" content="website">
@@ -168,6 +169,7 @@ put('hills',[.35,.47,.55].map((ink,k)=>min(1,(light[k]+glow[k]/ink)/tints[3][k])
   <meta name="twitter:image:alt" content="Jordan Callahan above a cypress, a cliffside golf hole and the setting sun over the Pacific.">
   <link rel="preload" href="/monterey/caslon.woff2" as="font" type="font/woff2" crossorigin>
   <script defer src="/monterey/coast.js"></script>
+  <script defer src="/monterey/postcard.js"></script>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <style>
     html,body {margin:0;background:#faf3e5}
@@ -325,6 +327,202 @@ html, body, #daylight { background: var(--first-top, #faf3e5) }
   }
 }
 
+  /* The mark in the corner matches the pause button across from it. */
+#daylight .write {
+  position: absolute;
+  bottom: max(env(safe-area-inset-bottom), 2.2cqw, 14px);
+  left: max(env(safe-area-inset-left), 2.2cqw, 14px);
+  display: flex;
+  align-items: center;
+  min-width: 44px;
+  height: 44px;
+  max-width: calc(100% - 100px);
+  padding: 0 13px;
+  border-radius: 22px;
+  color: #143848;
+}
+#daylight .write::before { position: absolute; content: ""; inset: 4px; border-radius: 18px; background: #fffae7d9; transition: background .23s }
+#daylight .write:hover::before, #daylight .write:focus-visible::before { background: #fff9e8 }
+#daylight .write:focus-visible { outline: 2px solid #a66438; outline-offset: 1px }
+#daylight[data-dark] .write { color: #fff6df }
+#daylight[data-dark] .write::before { background: #fff6df24 }
+#daylight[data-dark] .write:hover::before, #daylight[data-dark] .write:focus-visible::before { background: #fff6df3d }
+#daylight[data-dark] .write:focus-visible { outline-color: #fff6df }
+#daylight .write svg { position: relative; flex: none }
+/* Only filled in when the card was closed before an answer came. */
+#daylight .word { position: relative; margin: 0 5px 0 9px; font-size: 14px; line-height: 1.2; text-align: left; text-wrap: balance }
+#daylight .word:empty { display: none }
+#daylight .write:has(.word:not(:empty))::before { background: #fffae7 }
+#daylight[data-dark] .write:has(.word:not(:empty))::before { background: #1a2947 }
+#daylight .news { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%) }
+#daylight:not([data-drawn]) .write, #daylight .write:not([data-ready]), #daylight .note:not([open]) { display: none }
+
+/* A postcard laid over the view. */
+#daylight .note {
+  --card: #faf3e5;
+  --pen: #143848;
+  --quiet: #143848bf;
+  --rule: #14384838;
+  --alert: #9a3a20;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: none;
+  color: var(--pen);
+  font: 17px/1.5 "Helvetica Neue", Helvetica, Arial, sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+#daylight[data-dark] .note {
+  --card: #1a2947;
+  --pen: #fff6df;
+  --quiet: #fff6dfc4;
+  --rule: #fff6df40;
+  --alert: #ffc09a;
+}
+#daylight .note::backdrop { background: #0a1c2c52 }
+#daylight .stand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: 100%;
+  padding: max(env(safe-area-inset-top), 16px) max(env(safe-area-inset-right), 16px) max(env(safe-area-inset-bottom), 16px) max(env(safe-area-inset-left), 16px);
+  perspective: 1600px;
+}
+#daylight .card {
+  position: relative;
+  display: grid;
+  grid-template: "title postage" auto "message sender" 1fr "message foot" auto / 1.22fr 1fr;
+  column-gap: 64px;
+  width: min(100%, 860px);
+  padding: 34px 40px 32px;
+  border-radius: 3px;
+  background: var(--card);
+  box-shadow: 0 1px 2px #06132e33, 0 18px 50px #06132e4d;
+}
+/* The line down the middle of a postcard. */
+#daylight .card::before {
+  position: absolute;
+  content: "";
+  top: 34px;
+  bottom: 32px;
+  left: calc(40px + (100% - 144px)*.5495 + 32px);
+  border-left: 1px solid var(--rule);
+}
+#daylight .note h2 {
+  grid-area: title;
+  margin: 0 0 18px;
+  font: 400 44px/1 "Coast Caslon", "Times New Roman", serif;
+  letter-spacing: -.035em;
+  outline: none;
+}
+#daylight .close { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 44px; height: 44px; color: var(--quiet) }
+#daylight .close:hover { color: var(--pen) }
+#daylight .message { grid-area: message; display: flex; flex-direction: column }
+#daylight .message label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+#daylight .note textarea, #daylight .note input {
+  display: block;
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  caret-color: currentColor;
+  outline: none;
+  appearance: none;
+}
+#daylight .note textarea {
+  --line: 36px;
+  flex: 1;
+  min-height: calc(var(--line)*7);
+  line-height: var(--line);
+  resize: none;
+  background: repeating-linear-gradient(#0000 0 calc(var(--line) - 1px), var(--rule) calc(var(--line) - 1px) var(--line)) local;
+}
+#daylight .sender { grid-area: sender; align-self: end; display: grid; gap: 14px }
+#daylight .note input { height: 40px; border-bottom: 1px solid var(--rule) }
+/* Keep the browser's own fill color off the paper. */
+#daylight .note input:autofill { -webkit-text-fill-color: currentColor; transition: background-color 1s 99999s }
+#daylight .note input:focus { border-color: currentColor; box-shadow: 0 1px currentColor }
+#daylight .note textarea:focus { --rule: var(--quiet) }
+#daylight .sender label { display: block; margin-top: 5px; font-size: 13px; line-height: 1.35; color: var(--quiet) }
+/* Only a bot fills this in. */
+#daylight .topic { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+#daylight .foot { grid-area: foot; display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-top: 24px }
+#daylight .status { flex: 1; margin: 0; font-size: 13px; line-height: 1.4; color: var(--quiet) }
+#daylight .card:is([data-state=failed], [data-state=empty], [data-state=long]) .status { color: var(--alert); font-size: 15px }
+#daylight .send { flex: none; min-width: 104px; min-height: 44px; padding: 0 24px; border-radius: 22px; background: var(--pen); color: var(--card); font-size: 16px }
+#daylight .send:hover { opacity: .88 }
+#daylight .send[aria-disabled=true] { opacity: .6; cursor: default }
+#daylight .note button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px }
+#daylight .send:focus-visible { outline-color: var(--pen) }
+
+#daylight .postage { grid-area: postage; justify-self: end; position: relative; width: 78px; height: 96px; margin: 0 34px 0 0; transform: rotate(2deg) }
+#daylight .stamp { position: absolute; inset: 0; background: radial-gradient(circle, #fffdf5 60%, #0000 66%) 0 0/6px 6px; filter: drop-shadow(0 .5px .8px #4a371f80) }
+#daylight .stamp::before { position: absolute; content: ""; inset: 3px; background: #fffdf5 }
+#daylight .stamp img { position: absolute; inset: 7px; width: 64px; height: 82px; object-fit: cover }
+#daylight[data-dark] .stamp { filter: brightness(.8) }
+#daylight .postmark { position: absolute; right: 12px; bottom: -6px; width: 150px; max-width: none; color: #143848; opacity: 0; transform: rotate(-9deg) }
+#daylight[data-dark] .postmark { color: #fff6df }
+#daylight .postmark text { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; letter-spacing: .02em }
+
+/* Sent: the stamp is cancelled and the form gives way to one line. */
+#daylight .thanks { display: none }
+#daylight .card[data-state=sent] .postmark { opacity: .85; animation: cancel .34s cubic-bezier(.2,.8,.3,1) }
+#daylight .card[data-state=sent] :is(textarea, .sender, .foot, h2) { visibility: hidden }
+#daylight .card[data-state=sent] .thanks { display: block; grid-area: message; align-self: center; margin: 0; font: 400 34px/1.15 "Coast Caslon", "Times New Roman", serif; letter-spacing: -.02em; outline: none }
+#daylight .thanks span { display: inline-block }
+@keyframes cancel { from { opacity: 0; transform: rotate(-9deg) scale(1.35) } }
+
+@media (prefers-reduced-motion: no-preference) {
+  #daylight .note[open] .card { animation: deal .5s cubic-bezier(.2,.75,.25,1) }
+  #daylight .note[open]::backdrop { animation: dusk .4s }
+}
+@media (prefers-reduced-motion: reduce) { #daylight .card[data-state=sent] .postmark { animation: none } }
+@keyframes deal { from { opacity: 0; transform: translateY(26px) rotateX(-38deg) } }
+@keyframes dusk { from { opacity: 0 } }
+
+@media (max-width: 700px) {
+  #daylight .card { grid-template: "title postage" auto "message message" 1fr "sender sender" auto "foot foot" auto / 1fr auto; column-gap: 12px; padding: 24px 22px 22px }
+  #daylight .card::before { display: none }
+  #daylight .note h2 { align-self: end; margin-bottom: 14px; font-size: 38px }
+  #daylight .postage { width: 60px; height: 72px; margin: 2px 30px 10px 0 }
+  #daylight .stamp img { inset: 6px; width: 48px; height: 60px }
+  #daylight .postmark { width: 118px; right: 10px }
+  #daylight .note textarea { --line: 34px; min-height: calc(var(--line)*5) }
+  #daylight .sender { gap: 8px; margin-top: 12px }
+  #daylight .foot { margin-top: 18px }
+}
+@media (max-width: 379px) {
+  #daylight .note h2 { font-size: 30px }
+  #daylight .card { padding-inline: 18px }
+  #daylight .postage { margin-right: 26px }
+}
+@media (max-width: 344px) { #daylight .note h2 { font-size: 26px } #daylight .card[data-state=sent] .thanks { font-size: 29px } }
+@media (max-height: 560px) and (min-width: 701px) {
+  #daylight .card { padding: 20px 28px; column-gap: 48px }
+  #daylight .card::before { top: 20px; bottom: 20px; left: calc(28px + (100% - 104px)*.5495 + 24px) }
+  #daylight .note h2 { margin-bottom: 8px; font-size: 34px }
+  #daylight .note textarea { --line: 32px; min-height: calc(var(--line)*5) }
+  #daylight .postage { width: 48px; height: 60px; margin-right: 40px }
+  #daylight .stamp img { inset: 5px; width: 38px; height: 50px }
+  #daylight .postmark { width: 100px }
+  #daylight .sender { gap: 4px }
+  #daylight .note input { height: 34px }
+  #daylight .foot { margin-top: 10px }
+}
   </style>
 </head>
 <body>
@@ -344,7 +542,47 @@ html, body, #daylight { background: var(--first-top, #faf3e5) }
         <path d="M4 2.2 14 8 4 13.8Z"/>
       </svg>
     </button>
+    <p class="news" role="status"></p>
+    <button type="button" class="write" aria-label="Get ahold of Jordan" aria-haspopup="dialog">
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
+        <rect x="1.75" y="3.75" width="14.5" height="10.5" rx="1.4"/>
+        <path d="m2.4 4.9 6.6 5 6.6-5"/>
+      </svg>
+      <span class="word"></span>
+    </button>
   </section>
+  <dialog class="note" aria-labelledby="note-title">
+    <div class="stand">
+      <form class="card" method="dialog" novalidate>
+        <button type="button" class="close" aria-label="Close">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="m3 3 10 10M13 3 3 13"/></svg>
+        </button>
+        <h2 id="note-title" tabindex="-1">Get ahold of me</h2>
+        <div class="postage" aria-hidden="true">
+          <div class="stamp"><img alt="" data-src="/monterey/stamp.webp"></div>
+          <svg class="postmark" viewBox="0 0 150 70" fill="none" stroke="currentColor" stroke-width="1.6">
+            <circle cx="35" cy="35" r="31"/><circle cx="35" cy="35" r="26" stroke-width=".8"/>
+            <path d="M68 17c10-7 18 6 28 0s18 6 28 0 14 4 22 1M70 29c10-7 18 6 28 0s18 6 28 0 14 4 20 1M70 41c10-7 18 6 28 0s18 6 28 0 14 4 20 1M68 53c10-7 18 6 28 0s18 6 28 0 14 4 22 1"/>
+            <g fill="currentColor" stroke="none" text-anchor="middle"><text class="day" x="35" y="34" font-size="13"></text><text class="hour" x="35" y="47" font-size="9.5"></text></g>
+          </svg>
+        </div>
+        <div class="message">
+          <label for="note-message">Your message</label>
+          <textarea id="note-message" name="message" rows="6" dir="auto" required></textarea>
+        </div>
+        <div class="sender">
+          <div><input id="note-name" name="name" autocomplete="name" enterkeyhint="next" dir="auto" maxlength="120"><label for="note-name">Your name</label></div>
+          <div><input id="note-reach" name="reach" autocomplete="email" autocapitalize="off" spellcheck="false" enterkeyhint="send" maxlength="200"><label for="note-reach">Email or phone, if you’d like a reply</label></div>
+        </div>
+        <div class="topic" aria-hidden="true"><label for="note-topic">Leave this empty</label><input id="note-topic" name="topic" tabindex="-1" autocomplete="off"></div>
+        <div class="foot">
+          <p class="status" role="status"></p>
+          <button type="submit" class="send">Send</button>
+        </div>
+        <p class="thanks" tabindex="-1">Sent. <span>Thank you for writing.</span></p>
+      </form>
+    </div>
+  </dialog>
   
 </main>
 
