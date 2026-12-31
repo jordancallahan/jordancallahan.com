@@ -6202,6 +6202,7 @@ const MontereyTide = (() => {
     const sunY=horizon-rise + (zenith-horizon+rise)*l.altitude**.83;
     const moonY=height*(scene===tall?.387:.33)+(horizon-height*.35)*(1-sin(l.nightPart*PI));
     const y=atNight ? moonY : sunY;
+    moonAt=y;
     backdrop.setTransform(dpr,0,0,dpr,0,0);
     guide?.start();
     drawSky(backdrop,l,width,height,horizon,sunX,y,radius,guide?.mark);
@@ -6573,6 +6574,143 @@ const MontereyTide = (() => {
     ctx.restore();
   }
 
+  // After dark, a shooting star. Like the birds it runs on `time`, so it only
+  // comes to someone who is watching. By day this uses none of the birds'
+  // chances, so their visits stay exactly as they were.
+  //
+  // On most nights the stars fall at random. Near a real meteor shower they
+  // come up to four times as often, and most of them point back to where that
+  // shower comes from in tonight's sky.
+  //
+  // Solar longitude of the peak, meteors an hour, how fast they build and fade
+  // per degree (about a day), and the right ascension and declination they
+  // come from. Rates from Moorhead and others, 2019 (arxiv.org/abs/1904.06370).
+  // Positions from the International Meteor Organization's 2027 calendar.
+  const showers=[
+    [283.58,120,.865,.827,230,49],  // Quadrantids, early January
+    [33.15,18,1.229,4.62,271,34],   // Lyrids, late April
+    [46,60,.125,.079,338,-1],       // Eta Aquariids, early May
+    [124.93,20,.109,.071,340,-16],  // Southern delta Aquariids, late July
+    [140.05,80,.35,.35,48,58],      // Perseids, mid August
+    [140.05,23,.05,.092,48,58],     // and their long tail
+    [209.18,23,.12,.119,95,16],     // Orionids, late October
+    [235.27,20,.55,.55,152,22],     // Leonids, mid November
+    [262.23,118,.15,.462,112,33],   // Geminids, mid December
+    [270.96,12,2.292,1.258,217,76]  // Ursids, just before Christmas
+  ];
+  const lookout=new Astronomy.Observer(PacificSun.latitude,PacificSun.longitude,0);
+  const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+  const unit=v=>v.map(n=>n/sqrt(dot(v,v)));
+
+  // How busy each shower is now, seen from Monterey, and its place in the sky
+  // as north, west and up.
+  function showersAt(ms) {
+    const date=new Date(ms), [a,b,c]=Astronomy.Rotation_EQJ_HOR(date,lookout).rot;
+    // The calendar counts longitude from the year 2000. Take the drift back off.
+    const sun=Astronomy.SunPosition(date).elon-.01397*(ms/PacificSun.day-10957.5)/365.25;
+    return showers.map(([peak,rate,rise,fall,ra,dec])=>{
+      const past=(sun-peak+540)%360-180, r=PI/180;
+      const v=[cos(ra*r)*cos(dec*r),sin(ra*r)*cos(dec*r),sin(dec*r)];
+      const from=[0,1,2].map(k=>a[k]*v[0]+b[k]*v[1]+c[k]*v[2]);
+      return {from,busy:max(0,from[2])*rate*10**(past<0?rise*past:-fall*past)};
+    });
+  }
+
+  // The same westward view of the sky as the stars in sky.js, both ways.
+  function skyView() {
+    const horizon=oy+scene.horizon*sy;
+    const scale=max(width/(2*Math.tan(126*PI/720)),horizon/Math.tan(34*PI/180));
+    return {horizon,
+      place([n,w,u]){ const k=scale/(1+w); return [width/2+k*n,horizon-k*u]; },
+      look(x,y){ const n=(x-width/2)/scale,u=(horizon-y)/scale,q=1+n*n+u*u; return [2*n/q,(2-q)/q,2*u/q]; }};
+  }
+
+  let star=null, moonAt=0, nextStar=60+dice%121; // The first comes after 1 to 3 minutes.
+
+  // Find a stretch of clear sky: off the name and the moon, above the haze, and
+  // mostly clear of the tree.
+  function findStar(t) {
+    const view=skyView(), here=root.getBoundingClientRect(), name=root.querySelector('h1').getBoundingClientRect();
+    const gap=.012*width+4, box=[name.left-here.left-gap,name.top-here.top,name.right-here.left+gap,name.bottom-here.top];
+    if(scene.w<scene.h) { box[0]=0; box[2]=width; } // On a phone, not squeezed in beside the name either.
+    const now=showersAt(light.ms), total=now.reduce((sum,s)=>sum+s.busy,0);
+    const pace=1+3*(1-exp(-total/40));
+    let shower=null;
+    if(chance(0,1)<1-1/pace) {
+      let pick=chance(0,total);
+      shower=now.find(s=>(pick-=s.busy)<=0)?.from;
+    }
+    for(let tries=0;tries<360;tries++) {
+      // When a shower's own direction finds no room, one at random comes instead.
+      const known=tries<120&&shower;
+      const mid=view.look(chance(.04,.96)*width,chance(.03,.9)*view.horizon);
+      const spin=chance(0,tau), high=chance(.12,1);
+      const from=known||[cos(spin)*sqrt(1-high*high),sin(spin)*sqrt(1-high*high),high];
+      // Along the great circle that leads away from where it came from.
+      const near=dot(mid,from), across=sqrt(1-near*near);
+      if(across<.2) continue;
+      const on=unit(mid.map((v,k)=>v*near-from[k]));
+      const reach=chance(.24,.46)*(.4+.6*across);
+      const path=f=>{ const a=(f-.5)*reach; return view.place(mid.map((v,k)=>v*cos(a)+on[k]*sin(a))); };
+      // One at random always falls. Rising out of the tree, it looks like a firework.
+      if(!known && path(1)[1]<path(0)[1]) continue;
+      let clear=true, hidden=0, [left,top]=path(0), right=left, low=top;
+      for(let i=0;i<=16&&clear;i++) {
+        const [x,y]=path(i/16);
+        left=min(left,x); right=max(right,x); top=min(top,y); low=max(low,y);
+        clear=x>width*.02&&x<width*.98&&y>height*.02&&y<view.horizon-height*.07
+          &&!(x>box[0]&&x<box[2]&&y>box[1]&&y<box[3])
+          &&(light.moon<.02||Math.hypot(x-sunX,y-moonAt)>radius*1.7);
+        if(clear&&!paper.open((x-ox)/(scene.w*sx),(y-oy)/(scene.h*sy))) { hidden++; clear=i<11&&hidden<5; }
+      }
+      if(clear) return {at:t,scene,width,path,box:[left,top,right-left,low-top],pace,time:chance(.62,1.05),size:chance(.8,1.2)};
+    }
+    return null;
+  }
+
+  function shootingStar(t) {
+    if(!star && t>nextStar) {
+      nextStar=t+20;
+      if(light.e<-9 && (star=findStar(t))) nextStar=t+chance(300,720)/star.pace;
+    }
+    if(!star) return;
+    const age=(t-star.at)/star.time;
+    if(age>2.6 || star.scene!==scene || star.width!==width) { star=null; return; }
+    // The head runs ahead, the light behind it follows and then catches up.
+    const head=min(1,age), tail=clamp((age-.55)*.82);
+    const dark=smooth(-6,-9,light.e), shine=dark*smooth(0,.3,age)*smooth(1.5,.92,age);
+    const pen=min(1.48,max(.95,width/1050))*star.size;
+    const [ax,ay]=star.path(0),[bx,by]=star.path(1), long=Math.hypot(bx-ax,by-ay), nx=(ay-by)/long,ny=(bx-ax)/long;
+    // One tapering cut, as from a graver: nothing at the tail, widest behind the head.
+    const cut=(from,to,wide,color,alpha)=>{
+      if(to-from<.004 || alpha<=0) return;
+      const p=star.path(from), q=star.path(to), sides=[[],[]];
+      for(let i=0;i<=12;i++) {
+        const f=i<12?i/11.2:1, [x,y]=star.path(mix(from,to,f)), half=i<12?wide*f**.7:0;
+        sides[0].push([x+nx*half,y+ny*half]); sides[1].unshift([x-nx*half,y-ny*half]);
+      }
+      const ink=ctx.createLinearGradient(...p,...q);
+      ink.addColorStop(0,color+'00'); ink.addColorStop(.55,color+'70'); ink.addColorStop(1,color);
+      ctx.beginPath();
+      for(const side of sides) for(const point of side) ctx.lineTo(...point);
+      ctx.closePath();
+      ctx.globalAlpha=alpha; ctx.fillStyle=ink; ctx.fill();
+    };
+    ctx.save();
+    // Round the whole curve. A steep one bows out well past its two ends.
+    const [x,y,w,h]=star.box;
+    ctx.beginPath(); ctx.rect(x-9,y-9,w+18,h+18); ctx.clip();
+    cut(0,head,.6*pen,'#a9cde6',.3*dark*smooth(2.6,.9,age)*smooth(0,.4,age));
+    cut(tail,head,1.7*pen,'#92d2ff',.16*shine);
+    cut(tail,head,.76*pen,'#fff6df',shine);
+    // It lies behind the ink. The grain of the paper shows through it, and the
+    // cypress hides it, just as they do the stars.
+    ctx.globalAlpha=1;
+    ctx.globalCompositeOperation='destination-out';
+    ctx.drawImage(paper.surface,ox,oy,scene.w*sx,scene.h*sy);
+    ctx.restore();
+  }
+
   // One gull of a flight. The others lag behind it, banking and gliding on a different rhythm.
   function gull(i,t,flight) {
     const along=(t-flight.start-i*flight.lag)/flight.pace;
@@ -6612,6 +6750,8 @@ const MontereyTide = (() => {
     if (!width || !height || !paper || !light) return;
     ctx.setTransform(1,0,0,1,0,0);
     ctx.clearRect(0,0,canvas.width,canvas.height);
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    shootingStar(time);
     ctx.setTransform(sx*dpr,0,0,sy*dpr,ox*dpr,oy*dpr);
     ocean(time+wind*.32);
     pelicans(time);
@@ -6652,7 +6792,7 @@ const MontereyTide = (() => {
     if(y>scene.horizon) touches.push({x,y,at:time});
     if (touches.length>5) touches.shift();
   });
-  reduce.addEventListener('change',()=>{paused=reduce.matches;if(paused){flock=null;paint()}sync()});
+  reduce.addEventListener('change',()=>{paused=reduce.matches;if(paused){flock=star=null;paint()}sync()});
   document.addEventListener('visibilitychange',sync);
   new IntersectionObserver(([item])=>{visible=item.isIntersecting;sync()}).observe(root);
   new ResizeObserver(layout).observe(root);
