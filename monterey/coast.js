@@ -6478,7 +6478,7 @@ const MontereyTide = (() => {
 
   // The reward for staying: a line of brown pelicans low over the water. They
   // follow the coast out of sight behind the far point, or come from there.
-  // Most visits end before the first line. After it they are 8 to 20 minutes apart.
+  // The first comes after 1 to 2.5 minutes, then they are 5 to 12 minutes apart.
   // near and far are heights below the horizon, and size is a bird's against them.
   // point is the painted skyline of the far point, traced from each print. The
   // birds go behind it, and the route ends where all of a bird is out of sight.
@@ -6488,12 +6488,12 @@ const MontereyTide = (() => {
   ]);
   for(const route of routes.values()) route.sight=new Path2D('M-9999-9999H9999V9999H-9999Z'+route.point);
   const PASSAGE=29;
-  let flock=null, due=chance(90,240);
+  let flock=null, due=chance(60,150);
   function sendPelicans(t,out=chance(0,1)<.6) {
     flock={start:t,birds:Math.round(chance(5.6,9.4)),out,turn:chance(0,tau),steps:[0]};
     // Nobody keeps perfect spacing.
     while(flock.steps.length<flock.birds) flock.steps.push(flock.steps.at(-1)+chance(.56,.84));
-    due=t+chance(480,1200);
+    due=t+chance(300,720);
   }
   function pelicans(t) {
     if(!flock && t>due) {
