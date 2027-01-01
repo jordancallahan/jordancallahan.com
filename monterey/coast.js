@@ -7413,6 +7413,223 @@ const MontereyTide = (() => {
   addEventListener('blur',()=>{ if(finger) { letGo(); cancelWalk(); } });
   // This runs before the button's own click, so paused is still the old value.
   button.addEventListener('click',()=>{ held=!paused; if(held) { letGo(); cancelWalk(); } });
+  // Gray whales pass far out, in the months they really pass Monterey: south from
+  // mid December to mid February, then north until late May. The picture looks
+  // west, so south is to the left. Mothers bring their calves last and closest in.
+  // Like the birds this runs on `time`, so only someone who stays sees one.
+  //
+  // The middle of each procession, how many days it spreads either side, and how
+  // many whales are in it against the first. Sources are in NOTES.md.
+  const processions=[
+    {month:0,day:15,days:13.3,size:1,way:-1},
+    {month:2,day:15,days:14,size:.8,way:1},
+    {month:3,day:26,days:12,size:.5,way:1,calf:true}
+  ];
+  // How far below the horizon they swim, how big a foot is there, and where the
+  // water opens out past the far point.
+  const offshore=new Map([
+    [wide,{below:58,foot:2.5,left:745}],
+    [tall,{below:60,foot:3,left:432}]
+  ]);
+  // Dice of their own, so that the birds and shooting stars come when they always did.
+  let whaleDice=Date.now()*7+5>>>0;
+  function luck(from,to) {
+    const kept=dice; dice=whaleDice;
+    const n=chance(from,to);
+    whaleDice=dice; dice=kept;
+    return n;
+  }
+
+  // Who is passing on this day, and how fast the wait for one runs down. Whales
+  // swim through the night too, but only daylight or a bright moon shows them.
+  let season, seasonOf=null;
+  function whaleSeason() {
+    if(seasonOf===light) return season;
+    seasonOf=light;
+    const date=PacificSun.local(light.ms).midnight, year=new Date(date).getUTCFullYear();
+    const passing=processions.map(p=>{
+      const off=min(...[-1,0,1].map(y=>abs(date-Date.UTC(year+y,p.month,p.day))))/PacificSun.day;
+      return p.size*exp(-.5*(off/p.days)**2);
+    });
+    const busy=passing.reduce((a,b)=>a+b), seen=max(smooth(-6,-2,light.e),smooth(.72,.86,light.glow));
+    return season={passing,busy,seen,pace:busy>.05&&seen>.5?.35+.65*min(1,busy):0};
+  }
+
+  // At the height of the season the first comes after half a minute to two
+  // minutes, then 3 to 6 minutes apart, about as long as a real one dives. In the
+  // thin weeks at either end they take up to two and a half times as long.
+  let pod=null, patience=luck(25,120), looked=null;
+  function sendWhale(t,pick=luck(0,1)) {
+    const {passing,busy}=whaleSeason();
+    pick*=busy;
+    const kind=processions.find((p,i)=>(pick-=passing[i])<=0)||processions[0];
+    const breaths=[1.2];
+    for(let n=3+Math.floor(luck(0,2.5));breaths.length<n;) breaths.push(breaths.at(-1)+luck(8.5,12.5));
+    const members=[{size:1,behind:0,aside:0,lag:0}];
+    // A calf keeps to its mother's side, and slips under without lifting its tail. Grown whales are often in twos.
+    if(kind.calf) members.push({size:.52,behind:luck(14,19),aside:3.4,lag:luck(.7,1.5)});
+    // The second is far enough back, and soon enough up, that the first one's tail never rises out of its nose.
+    else if(luck(0,1)<.3) members.push({size:luck(.86,.98),behind:luck(32,37),aside:luck(-4,-2.5),lag:luck(.5,1.1)});
+    // Done when the last ring has faded behind the last of them.
+    const long=breaths.at(-1)+max(...members.map(m=>m.lag))+10.5;
+    const travel=luck(members.length>1?.84:.72,.94), spare=luck(0,1-travel);
+    pod={at:t,ms:light.ms,way:kind.way,calf:!!kind.calf,breaths,members,long,travel,from:kind.way>0?spare:1-spare,seed:luck(0,99)};
+    patience=luck(190,360);
+  }
+
+  function whales(t) {
+    const now=whaleSeason();
+    patience-=(t-(looked??t))*now.pace;
+    looked=t;
+    // They wait for the pelicans to go by.
+    if(!pod && !paused && patience<0 && now.pace && !flock) sendWhale(t);
+    // Long after it was paused or put away, the whale has gone on without us.
+    if(pod && (t-pod.at>pod.long || abs(light.ms-pod.ms)>36e5)) pod=null;
+    if(!pod) return;
+    const sea=offshore.get(scene), near=pod.calf?1.3:1, flat=sy/sx, foot=sea.foot*near;
+    // Room for the whole party at both ends.
+    const ends=[20,20+max(...pod.members.map(m=>m.behind))].map(feet=>feet*foot*flat);
+    if(pod.way>0) ends.reverse();
+    const left=sea.left+ends[0], right=min(scene.w,(width-ox)/sx)-ends[1];
+    const u=t-pod.at, along=clamp(pod.from+pod.way*pod.travel*u/pod.long);
+    ctx.save();
+    ctx.lineCap=ctx.lineJoin='round';
+    const order=[...pod.members].sort((a,b)=>a.aside-b.aside);
+    for(const m of order) {
+      ctx.save();
+      // Wide windows flatten the print but not what moves on it.
+      ctx.translate(mix(left,right,along)-pod.way*m.behind*foot*flat,scene.horizon+sea.below*near+m.aside*foot*.5);
+      ctx.scale(foot*flat*m.size,foot*m.size);
+      pod.breaths.forEach((at,i)=>{
+        const age=u-at-m.lag, last=i===pod.breaths.length-1;
+        if(age>-1&&age<(last?11:7)) surface(age,t,last,last&&m.size>.6,pod.seed+i*7.3+m.lag,now.seen);
+      });
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  // One breath. Lengths are in feet, for a whale of 45: to the right, and down
+  // from the surface. The whale faces the way it is going, but the wind in the
+  // picture always carries its breath to the right.
+  function surface(u,t,last,tail,seed,seen) {
+    // The ink of the hour. By moonlight a wet back shines along its top.
+    const night=1-light.daylight, dye=(hex,shine=0)=>{
+      const c=channels(hex), l=light.light, silver=night*(.62+.43*light.glow)*(2*c[0]+5*c[1]+c[2])*.125;
+      return rgb(c.map((v,k)=>mix(v*l[k]+l[k+3]+[.048,.107,.237][k]*silver,[128,172,202][k],shine*night)));
+    };
+    const skin=dye('75807f',.13), pale=dye('b9bcae',.62), dark=dye('14303b'), way=pod.way;
+    const foam=(alpha,thick)=>{ ctx.strokeStyle=light.foam; ctx.globalAlpha=seen*alpha*(.5+.5*light.daylight); ctx.lineWidth=thick; };
+    const wave=x=>.16*sin(x*.55+t*1.9)+.1*sin(x*1.3-t*2.6);
+    // Whatever is under the surface stays out of sight.
+    ctx.save();
+    ctx.beginPath(); ctx.moveTo(-60,-60); ctx.lineTo(60,-60);
+    for(let x=60;x>=-60;x-=1.5) ctx.lineTo(x,wave(x));
+    ctx.clip();
+    ctx.save();
+    ctx.scale(way,1);
+    ctx.globalAlpha=seen;
+    const roll=clamp((u+.5)/(last?4.4:5.2)), up=sin(PI*roll)**.7;
+    if(roll>0&&roll<1) {
+      // The back rolls through from the head to the knuckles along its tail.
+      const mid=mix(5,-8,roll), half=6+8*up, tall=(last?4.6:3.3)*up;
+      const top=[];
+      for(let i=0;i<=40;i++) {
+        const q=i/20-1, x=mid+half*q, rear=smooth(-.1,-.5,q)*smooth(.35,.6,roll);
+        top.push([x,-tall*(1-abs(q)**2.4)**.9-rear*.42*max(0,sin(x*2.6))*(1-q*q)]);
+      }
+      // The blowholes come up first, on a low ridge ahead of the back.
+      const brow=1.9*smooth(0,.16,roll)*smooth(.56,.3,roll);
+      const body=()=>{ ctx.beginPath(); for(const p of top) ctx.lineTo(...p); ctx.lineTo(mid+half,2); ctx.lineTo(mid-half,2); ctx.closePath(); };
+      if(brow>.05) {
+        ctx.beginPath(); ctx.ellipse(11.5,.3,6.5,brow+.3,0,0,tau);
+        ctx.strokeStyle=dark; ctx.lineWidth=.9; ctx.stroke(); ctx.fillStyle=skin; ctx.fill();
+      }
+      body(); ctx.strokeStyle=dark; ctx.lineWidth=.95; ctx.stroke(); ctx.fillStyle=skin; ctx.fill();
+      ctx.save(); body(); ctx.clip();
+      ctx.strokeStyle=pale; ctx.lineWidth=1.05;
+      ctx.beginPath(); for(const [x,y] of top.slice(6,-5)) ctx.lineTo(x+.5,y+.45); ctx.stroke();
+      ctx.fillStyle=pale;
+      for(let i=0;i<7;i++) {
+        const x=mix(-11,9,fract(i*.618+seed)); // Barnacles and old scars
+        ctx.beginPath(); ctx.ellipse(x,-tall*(.2+.5*fract(i*.37+seed)),.55,.26,0,0,tau); ctx.fill();
+      }
+      ctx.restore();
+    }
+    if(tail) flukes(u-3.5,skin,pale,dark,foam);
+    ctx.restore();
+    ctx.restore();
+    // White water where it breaks the surface, and the smooth print it leaves.
+    if(up>.02&&roll>0&&roll<1) {
+      const mid=way*mix(5,-8,roll), half=7+8*up;
+      for(const [from,to,lift] of [[-1.15,-.5,.25],[-.2,.3,.5],[.62,1.2,.2]]) {
+        foam(.75*up,.55);
+        ctx.beginPath();
+        for(let i=0;i<=8;i++) { const x=mid+half*mix(from,to,i/8); ctx.lineTo(x,wave(x)+lift); }
+        ctx.stroke();
+      }
+    }
+    const after=tail?(u-5.4)/5:(u-3)/3.6;
+    if(after>0&&after<1) for(let i=0;i<2;i++) {
+      foam(.42*sin(PI*after),.4);
+      ctx.beginPath(); ctx.ellipse(-way*8,.5,(5+7*after)*(1-.4*i),(.9+1.1*after)*(1-.4*i),0,.15*PI+i,1.05*PI+i); ctx.stroke();
+    }
+    if(u>0) blow(u,way*9.5,seed,seen);
+  }
+
+  // Before the long dive the tail comes up, stands for a moment and slides under.
+  function flukes(v,skin,pale,dark,foam) {
+    if(v<0||v>4.6) return;
+    const up=smooth(0,1.5,v), sink=smooth(2.3,4.5,v), open=mix(.35,1,smooth(.2,1.5,v)), high=5.6;
+    ctx.save();
+    ctx.translate(-9-3*(1-up)+1.5*sink,8.5*(1-up+sink));
+    ctx.rotate(-.4*(1-up)+.12);
+    ctx.beginPath();
+    ctx.moveTo(-2.3,2.4);
+    ctx.bezierCurveTo(-1.5,.2,-.75,-high*.5,-.7,-high+.9);
+    ctx.bezierCurveTo(-2.4,-high+.9*open,-4.9,-high+.1*open,-6.6,-high-1*open);
+    ctx.bezierCurveTo(-5.2,-high-2*open,-1.7,-high-2.1*open,0,-high-.8*open);
+    ctx.bezierCurveTo(1.7,-high-2.1*open,5.2,-high-2*open,6.6,-high-1*open);
+    ctx.bezierCurveTo(4.9,-high+.1*open,2.4,-high+.9*open,.7,-high+.9);
+    ctx.bezierCurveTo(.75,-high*.5,1.5,.2,2.3,2.4);
+    ctx.closePath();
+    ctx.strokeStyle=dark; ctx.lineWidth=.95; ctx.stroke();
+    ctx.fillStyle=skin; ctx.fill();
+    // Light on one lobe, and the water running off both.
+    ctx.strokeStyle=pale; ctx.lineWidth=.5;
+    ctx.beginPath(); ctx.moveTo(5,-high-1.15*open); ctx.quadraticCurveTo(2.2,-high-1.5*open,.4,-high-.1*open); ctx.stroke();
+    foam(.7*smooth(.5,1.2,v)*smooth(2.9,1.8,v),.3);
+    for(const x of [-4.2,-2.3,2.5,4.4]) {
+      const fall=fract(v*.8+x*.37)*3;
+      ctx.beginPath(); ctx.moveTo(x,-high+.6+fall*.5); ctx.lineTo(x,-high+1.4+fall); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Two blowholes throw a low, bushy spout, often in the shape of a heart. It
+  // hangs for a few seconds, thins into flecks and blows away to the right.
+  function blow(u,x,seed,seen) {
+    if(u>5.4) return;
+    const drops=[];
+    for(let i=0;i<120;i++) {
+      const r=k=>fract(sin((i*5+k+1)*12.9898+seed*7.13)*43758.5453);
+      // The first of the breath goes highest. What follows fills in the stem.
+      const sent=.95*r(0)**1.3, a=u-sent;
+      if(a<=0) continue;
+      const reach=(14.5-9.5*sent)*(.5+.5*r(1)**.6), rise=reach*(1-exp(-a*3.1))-.13*a*a;
+      const lean=(i%2?1:-1)*(.05+.27*r(2)**.8)*(1+.1*a), drift=.42*a**1.6*(.3+max(0,rise)/12);
+      const gone=smooth(1.1+3.1*r(3),.5+2.1*r(3),a*(1.25-.035*reach));
+      const size=(.3+.62*r(4))*(.62+.06*max(0,rise))*(.55+.45*smooth(0,.9,a))*gone;
+      if(size>.06&&rise>-.3) drops.push([x+lean*rise+drift,-rise-.5,size]);
+    }
+    const fade=smooth(5.4,3.4,u);
+    for(const [ink,alpha,grow] of [[light.foam,.34*fade,1.9],[light.gleam,(.9-.25*(1-light.daylight))*fade,1]]) {
+      ctx.beginPath();
+      for(const [px,py,r] of drops) { ctx.moveTo(px+r*grow,py); ctx.arc(px,py,r*grow,0,tau); }
+      ctx.globalAlpha=seen*alpha; ctx.fillStyle=ink; ctx.fill();
+    }
+  }
+
   // One gull of a flight. The others lag behind it, banking and gliding on a different rhythm.
   function gull(i,t,flight) {
     const along=(t-flight.start-i*flight.lag)/flight.pace;
@@ -7456,6 +7673,7 @@ const MontereyTide = (() => {
     shootingStar(time);
     ctx.setTransform(sx*dpr,0,0,sy*dpr,ox*dpr,oy*dpr);
     ocean(time+wind*.32);
+    whales(time);
     seal(time);
     pelicans(time);
     drawPlay(true);
@@ -7501,7 +7719,7 @@ const MontereyTide = (() => {
     if(y>scene.horizon) touches.push({x,y,at:time});
     if (touches.length>5) touches.shift();
   });
-  reduce.addEventListener('change',()=>{paused=reduce.matches;if(paused){flock=star=crawl=null;wet=-1e9;paint()}sync()});
+  reduce.addEventListener('change',()=>{paused=reduce.matches;if(paused){flock=star=crawl=pod=null;wet=-1e9;paint()}sync()});
   document.addEventListener('visibilitychange',sync);
   new IntersectionObserver(([item])=>{visible=item.isIntersecting;sync()}).observe(root);
   new ResizeObserver(layout).observe(root);
