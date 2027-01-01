@@ -6175,6 +6175,8 @@ const MontereyTide = (() => {
     canvas.height=printLayer.height=Math.round(height*dpr);
     size=min(scene.radius*sy,width*(scene===tall?.122:.083),height*.115);
     touches.length=0;
+    placeFlag();
+    placeCard();
     render();
   }
 
@@ -6392,7 +6394,7 @@ const MontereyTide = (() => {
       for(let i=0;i<3;i++) {
         const alpha=f-i*.12;
         if(alpha<=0 || alpha>=1) continue;
-        const s=140*sqrt(alpha);
+        const s=(touch.size||140)*sqrt(alpha);
         ctx.beginPath();
         for(let j=0;j<=110;j++){
           const angle=j/110*tau;
@@ -6711,6 +6713,496 @@ const MontereyTide = (() => {
     ctx.restore();
   }
 
+  // The hole. X runs across, Z from the tee to the back of the green and Y up,
+  // all in yards. The pin stands at X 0, Z 97. Everything is worked out on the
+  // wide print and carried to the tall one, which shows the same headland, so a
+  // stroke ends in the same place on both. Nothing here draws.
+  const Hole=(()=>{
+  const YARDS=97, PAR=3, CUT=14.6; // units of the wide print to a yard, at the pin
+  const TEE=[612,884], PIN=[1008,836];
+  // How much larger things look back at Z than beside the pin.
+  const nearness=z=>1/(.5+.5*z/YARDS);
+  // Height of the ground on the print, down the middle of the hole. It falls away
+  // from the tee and climbs again to the green.
+  const GROUND=[[-20,888],[0,884],[40,879],[70,872],[87.4,859],[97,836],[105,817],[112,803],[135,780],[170,762]];
+  const lean=GROUND.map((_,i)=>{ // slopes that never overshoot (Fritsch and Carlson)
+    const step=k=>(GROUND[k+1][1]-GROUND[k][1])/(GROUND[k+1][0]-GROUND[k][0]);
+    if(!i) return step(0);
+    if(i===GROUND.length-1) return step(i-1);
+    const a=step(i-1), b=step(i);
+    return 2*a*b/(a+b);
+  });
+  function ground(z) {
+    z=max(GROUND[0][0],min(GROUND.at(-1)[0],z));
+    let i=1;
+    while(i<GROUND.length-1&&z>GROUND[i][0]) i++;
+    const [z0,y0]=GROUND[i-1], [z1,y1]=GROUND[i], h=z1-z0, u=(z-z0)/h;
+    return y0*(1+2*u)*(1-u)**2+h*lean[i-1]*u*(1-u)**2+y1*u*u*(3-2*u)+h*lean[i]*u*u*(u-1);
+  }
+  const middle=z=>TEE[0]+(PIN[0]-TEE[0])*(2-nearness(z));
+  const onPrint=(x,z)=>[middle(z)+x*CUT*nearness(z),ground(z)];
+
+  // The top of the headland, traced from the wide print: along the sea from the
+  // left, round the point, then back above the cliff and out over the near
+  // slope. It stays a little inside the painted grass of both prints, notches
+  // and all. trace.py checks it against them and draws the result.
+  const TURF=[[0,788],[223,795],[374,815],[473,839],[555,845],[590,849],[600,855],[648,855],[660,846],[700,839],[732,837],[760,831],[800,822],[850,815],[900,812],
+    [1000,812],[1050,817],[1080,823],[1128,826],[1126,828],[1103,828],[1099,843],[1060,846],[1050,855],[1018,854],[1015,862],[1031,874],[1030,877],[1008,881],
+    [996,878],[985,874],[960,874],[958,882],[973,893],[972,898],[950,896],[918,892],[914,905],[902,908],[874,905],[848,917],[850,927],[900,941],[950,955],
+    [1000,970],[1050,986],[1100,1003],[1100,1020],[0,1020]];
+  function lies(x,z) {
+    const [px,py]=onPrint(x,z);
+    if(((px-937.5)/147)**2+((py-838.5+.03*(px-937.5))/23.5)**2<1) return 'green';
+    let inside=false;
+    for(let i=0,j=TURF.length-1;i<TURF.length;j=i++) {
+      const [x1,y1]=TURF[i], [x2,y2]=TURF[j];
+      if((y1>py)!==(y2>py) && px<(x2-x1)*(py-y1)/(y2-y1)+x1) inside=!inside;
+    }
+    return inside?'grass':'';
+  }
+  const toPin=([x,z])=>Math.hypot(x,YARDS-z);
+  // From the grass near the green the ball only hops. A full swing is for longer.
+  const club=at=>toPin(at)>25?'swing':lies(...at)==='green'?'putt':'chip';
+
+  // Where the mark on the ground can go for this stroke, and how fast it walks.
+  function walkFor(at) {
+    const d=toPin(at), kind=club(at);
+    return kind==='swing'?{kind,d,far:d*1.34,pace:d/2.1}:{kind,d,far:d*1.55+1,pace:d/(.85+.25*clamp(d/15))};
+  }
+  // The mark, reach yards out on the line to the pin or aim yards beside it.
+  function markAt(at,aim,reach) {
+    const d=toPin(at), x=d>25?aim:0, long=Math.hypot(x-at[0],YARDS-at[1])||1;
+    return [at[0]+(x-at[0])*reach/long,at[1]+(YARDS-at[1])*reach/long];
+  }
+
+  // Work out one whole stroke. It ends at rest, in the hole or off the land.
+  // path holds [seconds,x,z,y], and end is holed, lost, green or grass. hid is
+  // a ball that went off the far side, where the headland hides it.
+  const DROP=4.2, FALL=10.7, STEP=1/60, LEAN=.5, GRIP={green:1.55,grass:5.2};
+  function stroke(at,aim,reach,breeze) {
+    let [x,z]=at, y=0, t=0, vx, vz, vy=0;
+    const kind=club(at), mark=markAt(at,aim,reach), long=max(.01,Math.hypot(mark[0]-x,mark[1]-z));
+    const dx=(mark[0]-x)/long, dz=(mark[1]-z)/long, path=[[0,x,z,0]], keep=()=>path.push([t,x,z,y]);
+    let hid=false;
+    const done=end=>({path,end,hid,at:[x,z],seconds:t});
+    function drop() { // over the edge
+      hid=z>92 && onPrint(x,z)[0]<1115+4*(z-YARDS);
+      if(!hid && z>75) vx=max(vx,4.5); // The point leans out over the water here.
+      while(y>-DROP) { t+=STEP; vy-=FALL*STEP; x+=vx*STEP; z+=vz*STEP; y+=vy*STEP; keep(); }
+      return done('lost');
+    }
+    // Flight: a clean arc with the wind leaning on it the whole way.
+    function fly(length,high,seconds,push) {
+      const x0=x, z0=z, t0=t;
+      for(let u=0;u<1;) {
+        u=min(1,u+STEP/seconds);
+        t=t0+u*seconds;
+        x=x0+dx*length*u+.5*push*(u*seconds)**2; z=z0+dz*length*u; y=4*high*u*(1-u);
+        keep();
+      }
+      vx=dx*length/seconds+push*seconds; vz=dz*length/seconds; vy=-4*high/seconds;
+      return lies(x,z);
+    }
+    let speed;
+    if(kind==='swing') {
+      const full=reach/YARDS, seconds=3.7*sqrt(max(.02,full));
+      let under=fly(reach,22*full,seconds,LEAN*breeze);
+      if(!under) return drop();
+      // Two hops, then it runs out.
+      for(const [far,high,hang] of [[2.1,1,.62],[.7,.28,.34]]) {
+        const soft=(under==='green'?1:.7)*min(1,.3+full), turn=Math.hypot(vx,vz), hx=vx/turn, hz=vz/turn, x0=x, z0=z, t0=t;
+        for(let u=0;u<1;) {
+          u=min(1,u+STEP/hang);
+          t=t0+u*hang; x=x0+hx*far*soft*u; z=z0+hz*far*soft*u; y=4*high*soft*u*(1-u);
+          keep();
+        }
+        vx=hx; vz=hz;
+        under=lies(x,z);
+        if(!under) { vx*=far*soft/hang; vz*=far*soft/hang; vy=-2; return drop(); }
+      }
+      speed=sqrt(2*GRIP.green*1.3*min(1,.3+full));
+      const turn=Math.hypot(vx,vz); vx=vx/turn*speed; vz=vz/turn*speed;
+    } else {
+      let run=reach;
+      if(kind==='chip') { // A longer one is pitched up and stops sooner.
+        const air=.62+.2*clamp((reach-8)/12);
+        fly(reach*air,.55+reach*.09,.4+reach*.045,LEAN*breeze);
+        run=reach*(1-air);
+        if(!lies(x,z)) return drop();
+      }
+      speed=sqrt(2*GRIP.green*run);
+      const turn=kind==='chip'?Math.hypot(vx,vz):0;
+      vx=(turn?vx/turn:dx)*speed; vz=(turn?vz/turn:dz)*speed;
+    }
+    y=0;
+    // Roll. The cup takes a ball that crosses it slowly enough.
+    const quick=sqrt(2*GRIP.green*(kind==='swing'?1.6:.6)), width=kind==='swing'?.17:.1;
+    while(speed>0) {
+      const under=lies(x,z);
+      if(!under) { vy=0; return drop(); }
+      const x0=x, z0=z;
+      x+=vx*STEP; z+=vz*STEP; t+=STEP;
+      const step=Math.hypot(x-x0,z-z0), u=step?clamp(((0-x0)*(x-x0)+(YARDS-z0)*(z-z0))/step**2):0;
+      if(Math.hypot(x0+(x-x0)*u,z0+(z-z0)*u-YARDS)<width && speed<=quick) { x=0; z=YARDS; keep(); return done('holed'); }
+      const next=max(0,speed-GRIP[kind==='putt'||under==='green'?'green':'grass']*STEP);
+      vx*=next/speed; vz*=next/speed; speed=next;
+      keep();
+    }
+    return done(lies(x,z));
+  }
+  return {YARDS,PAR,CUT,TEE,PIN,nearness,ground,onPrint,lies,toPin,club,walkFor,markAt,stroke};
+  })();
+  // One hole a day. Selecting the flag puts a ball on the tee. Hold and a mark
+  // walks out along the ground, slide to move it across, let go to swing. Two
+  // taps do the same, and so do the arrow keys and Return.
+  // For a few minutes after a release a browser can still hold the page from
+  // before there was a hole. The scene then runs without one.
+  const part=name=>host.querySelector(name) || Object.assign(document.createElement('button'),{hidden:true});
+  const flagstick=part('.flagstick'), scorecard=part('.scorecard');
+  const [today,record,caption]=['.today','.best','p'].map(name=>scorecard.querySelector(name));
+  // round holds the day, strokes so far and where the ball lies. walk is a
+  // stroke being measured and shot is one on its way.
+  let round=null, walk=null, shot=null, held=false, idle=0, byKeys=false;
+
+  // The day's round and the best one stay in this browser and go nowhere else.
+  let notes={}, seen=null;
+  const dayOf=()=>new Date(PacificSun.local(Date.now()).midnight).toISOString().slice(0,10);
+  function recall() {
+    try { seen=localStorage.getItem('hole'); const kept=JSON.parse(seen); if(kept && typeof kept==='object') notes=kept; } catch {}
+    const count=n=>Number.isInteger(n) && n>0 && n<=MOST;
+    if(!count(notes.best)) delete notes.best;
+    const r=notes.round, spot=Array.isArray(r?.at) && r.at.length===2 && r.at.every(Number.isFinite) && Hole.lies(...r.at);
+    if(!r || typeof r.day!=='string' || !(count(r.strokes) || r.strokes===0 && !r.done) || !(r.done===true || spot)) delete notes.round;
+  }
+  function keep() { try { const text=JSON.stringify(notes); localStorage.setItem('hole',text); seen=text; } catch {} }
+  // Another tab has played on since this one last looked.
+  function overtaken() { try { return localStorage.getItem('hole')!==seen; } catch { return false; } }
+
+  // Scores are written in pencil, and marked the way golfers do: a circle for
+  // each stroke under par and a box for each one over, up to two.
+  const MOST=9, figures=['M13 4C12.4 11 11.8 18 11 26','M6 9C7 2.6 17.5 2.4 17.4 9 17.2 15 9.5 19.5 5.4 25.6 10 24.8 15 25.3 19.2 24.7',
+    'M6 6.4C9.6 2 18 3 17.2 8.8 16.6 12.8 12.4 13.8 9.8 14 15 13.6 19 16 18.2 21 17 27.4 8 27.8 5 22.6','M13.6 4C11.4 9.6 8.4 14 4.8 18.2 10 18.4 15 17.8 20 17.2M15.4 11.6C14.8 17 14.4 21.6 14.2 27',
+    'M18.4 4.2C14.6 4.8 11.4 4.8 8.4 4.6 7.8 8 7.2 11 6.6 14.2 11 11.2 18.4 12.2 18.2 19 18 26 9 27.8 5 23.6','M16.4 3.8C10 7 6 13.6 6 20 6 28 17.2 27.8 17.2 20.4 17.2 14 9 13.6 6.4 20',
+    'M5 5C10 5.2 14.2 5 19.2 4.4 15 11 11.6 18 10.2 27','M17.2 7.4C14.4 2 6.2 3.8 7 9.2 8 14.2 18 14.8 18 21 18 27.8 6 27.6 6 21 6 15.2 16.4 13 17.2 7.4','M17.2 9.6C16 3.6 7 4 7 10 7 16.2 15.4 16 17.2 9.6 17.2 16 16.2 22 14 27.2'];
+  const rings=['M23 9C17-2.4-1.2 0-1.2 15.4-1 30.4 24 32 25 15.6 25.2 8 20.6 1.6 12 .8','M28 6C19-7.6-5.4-4.4-5.4 15.2-5.2 35.4 29 36.4 29.4 15.8 29.6 5.4 23-3 11-3'];
+  const boxes=['M-.6 .8C8 .2 17 .6 24.8 .2 24.4 11 25 20 24.6 30.4 16 30 8 30.8-.4 30.2-.2 20-.8 11-.2-.4','M-4.6-3C8-3.6 17-3.2 28.8-3.6 28.4 11 29 20 28.6 34.2 16 33.8 8 34.6-4.4 34-4.2 20-4.8 11-4.2-4.2'];
+  function pencil(cell,score,fresh) {
+    const over=score-Hole.PAR, marks=(over<0?rings:boxes).slice(0,Math.abs(over));
+    cell.innerHTML=score?`<svg viewBox="-10 -6 44 43" role="img" aria-label="${score}"${fresh?' class="fresh"':''}><path pathLength="1" d="${figures[score-1]}"/>${marks.map(d=>`<path class="ring" pathLength="1" d="${d}"/>`).join('')}</svg>`:'';
+  }
+  const names=['','Hole in one.','Birdie.','Par.','Bogey.','Double bogey.','Triple bogey.','Seven.','Eight.','Picked up.'];
+  const counts=['no','one','two','three','four','five','six','seven','eight','nine'];
+  const say=words=>{ if(caption.textContent!==words) caption.textContent=words; };
+
+  function measure(at) {
+    const d=Hole.toPin(at);
+    if(d>=20) return Math.round(d)+' yards';
+    const feet=Math.round(d*3);
+    return feet<2?'a tap-in':feet+' feet';
+  }
+  // Someone who wanders off gets the quiet page back, with the ball kept where it lies.
+  function linger(seconds) { clearTimeout(idle); idle=setTimeout(leave,seconds*1000); }
+
+  function begin(keys) {
+    recall();
+    byKeys=keys;
+    const day=dayOf();
+    if(notes.round?.day!==day) notes.round={day,strokes:0,at:[0,0],done:false};
+    round=notes.round;
+    walk=shot=null; held=false;
+    pencil(today,round.done?round.strokes:0);
+    pencil(record,notes.best);
+    say(round.done?'One round a day. Back tomorrow.':standing());
+    scorecard.hidden=false;
+    placeCard();
+    host.toggleAttribute('data-playing',!round.done);
+    flagstick.setAttribute('aria-label',round.done?'Put the scorecard away':'Swing');
+    linger(round.done?14:90);
+    if(paused && !reduce.matches) button.click();
+    else paint();
+  }
+  function leave() {
+    clearTimeout(idle);
+    if(scorecard.contains(document.activeElement)) flagstick.focus({preventScroll:true});
+    letGo();
+    round=walk=shot=null;
+    scorecard.hidden=true;
+    host.removeAttribute('data-playing');
+    flagstick.setAttribute('aria-label','Play the hole');
+    paint();
+  }
+  // Where things stand between strokes.
+  function standing() {
+    if(!round.strokes) return byKeys?'Arrows to aim, Return to swing.':'Hold, slide to aim, let go.';
+    if(round.at[1]===0 && round.at[0]===0) return 'Playing '+counts[round.strokes+1]+'.';
+    return (Hole.lies(...round.at)==='green'?'On the green, ':'In the grass, ')+measure(round.at)+'.';
+  }
+
+  // A stroke, from the first press to the ball at rest.
+  function start(byHand) {
+    if(!round || round.done || shot) return;
+    if(paused && !reduce.matches) button.click();
+    held=false;
+    walk={...Hole.walkFor(round.at),reach:0,way:1,aim:0,still:byHand};
+    linger(90);
+    wake();
+  }
+  function swing() {
+    const {reach,aim,kind,d}=walk, from=round.at;
+    // Two taps in a hurry, or a hold let go at once, isn't a stroke.
+    if(reach<d*(kind==='swing'?.12:.04)) { cancelWalk(); return; }
+    if(overtaken()) { leave(); begin(byKeys); return; }
+    walk=null;
+    // The flag shows the wind. It leans hardest on the ball when the cloth is up.
+    // With reduced motion the cloth hangs still, and so does the wind, at its middle.
+    const breeze=paused?1:1+.35*cos((time+wind)*1.36);
+    const result=Hole.stroke(from,aim,reach,breeze);
+    round.strokes++;
+    if(result.end==='lost') round.strokes++; // One for the ball, and back to the same spot.
+    else if(result.end!=='holed') round.at=result.at.map(n=>Math.round(n*1000)/1000);
+    round.done=result.end==='holed' || round.strokes>=MOST-1;
+    if(result.end!=='holed' && round.done) round.strokes=MOST;
+    // Written down before the ball lands, so a reload can't take a stroke back.
+    const before=notes.best;
+    if(round.done) notes.best=min(before||MOST,round.strokes);
+    keep();
+    shot={...result,from,mark:Hole.markAt(from,aim,reach),clock:0,better:round.done && before && round.strokes<before};
+    say('');
+    linger(90);
+    wake();
+  }
+  function cancelWalk() {
+    if(!walk) return;
+    if(walk.still) say(standing()); // Take back what the arrow keys wrote.
+    walk=null;
+    paint();
+  }
+
+  // Where the ball is on its way, and at the end of it.
+  function along(s,clock) {
+    if(clock>=s.seconds) return s.path.at(-1);
+    const i=max(1,s.path.findIndex(p=>p[0]>=clock)), a=s.path[i-1], b=s.path[i];
+    const u=clamp((clock-a[0])/(b[0]-a[0]||1));
+    return b.map((v,k)=>mix(a[k],v,u));
+  }
+  // Wet or dry, just where it came down, at the tide the picture shows.
+  function touchdown([,x,z,y]) {
+    const [px,py]=drawnAt(x,z,y);
+    for(const s of paper.shores) {
+      const i=Math.floor(px-s.x), j=Math.floor(py-s.y);
+      if(i>=0 && j>=0 && i<s.w && j<s.h) return s.dry[j*s.w+i]>.5?'rock':'sea';
+    }
+    ctx.save();
+    ctx.setTransform(1,0,0,1,0,0);
+    const inside=ctx.isPointInPath(scene.clip,px,py,'evenodd');
+    ctx.restore();
+    return inside?'sea':'rock';
+  }
+  // Runs with the picture, a frame at a time.
+  function playOn(dt) {
+    if(!paper) return; // Turned on its side: the ball waits for the other print.
+    if(walk && !walk.still) {
+      walk.reach+=walk.way*walk.pace*dt;
+      if(walk.reach>walk.far) { walk.reach=2*walk.far-walk.reach; walk.way=-1; }
+      if(walk.reach<0) { walk.reach=-walk.reach; walk.way=1; }
+    }
+    if(!shot) return;
+    shot.clock+=dt;
+    if(shot.clock<shot.seconds) return;
+    if(!shot.landed) {
+      shot.landed=true;
+      if(shot.end==='holed') gust=1.45; // The flag answers.
+      if(shot.end==='lost') {
+        const last=shot.path.at(-1);
+        shot.on=shot.hid?'sea':touchdown(last);
+        if(shot.on==='sea' && !shot.hid && !paused) { // Still water keeps no ring for later.
+          const [x,y]=drawnAt(...last.slice(1));
+          touches.push({x,y,at:time,size:scene===tall?46:62});
+        }
+      }
+      return;
+    }
+    if(shot.clock<shot.seconds+(shot.end==='lost'?.9:.25)) return;
+    const {end,on,better}=shot;
+    shot=null;
+    if(round.done) {
+      host.removeAttribute('data-playing');
+      flagstick.setAttribute('aria-label','Put the scorecard away');
+      pencil(today,round.strokes,true);
+      pencil(record,notes.best,better);
+      say(names[round.strokes]+(better?' Your best.':''));
+      linger(20);
+    } else say(end==='lost'?(on==='sea'?'In the Pacific. ':'On the rocks. ')+standing():standing());
+  }
+  const rolling=()=>!held && !!(shot || walk && !walk.still);
+  function wake() { if(!frame) sync(); paint(); }
+
+  // From the course to the print on screen. Lengths in the air are drawn taller
+  // on the phone's print, where there is more sky to fill.
+  function drawnAt(x,z,y) {
+    const [px,py]=Hole.onPrint(x,z), up=y*Hole.CUT*Hole.nearness(z);
+    if(scene!==tall) return [px,py-up];
+    return [tall.pin[0]+(px-Hole.PIN[0])*.535,tall.pin[1]+(py-Hole.PIN[1])*.64-up*(y>0?1.05:.64)];
+  }
+  const onScreen=(x,z,y=0)=>{ const [px,py]=drawnAt(x,z,y); return [ox+px*sx,oy+py*sy]; };
+
+  function placeFlag() {
+    const [x,y,h]=scene.pin, tallness=max(44,h*sy+14), across=max(44,h*.46*sx+20);
+    flagstick.hidden=false;
+    flagstick.style.cssText=`left:${ox+(x+h*.2)*sx-across/2}px;top:${oy+(y-h/2)*sy-tallness/2}px;width:${across}px;height:${tallness}px`;
+  }
+  // In a small window the card can land on the tee. It moves up out of the way.
+  function placeCard() {
+    if(scorecard.hidden) return;
+    delete scorecard.dataset.high;
+    // offsetTop, because the card may still be sliding in.
+    const edge=root.getBoundingClientRect().left, {left,right}=scorecard.getBoundingClientRect(), top=scorecard.offsetTop;
+    if([[0,0],[0,Hole.YARDS]].some(at=>{
+      const [x,y]=onScreen(...at);
+      return x+edge>left-16 && x+edge<right+16 && y>top-3;
+    })) scorecard.dataset.high='';
+  }
+  // behind draws what the flagstick stands in front of.
+  function drawPlay(behind) {
+    if(!round || round.done && !shot) return;
+    let spot=shot?along(shot,shot.clock):[0,...round.at,0];
+    ctx.save();
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.lineCap='round';
+    if(behind) {
+      if(!round.strokes || round.at[1]===0 || shot?.from[1]===0) teeMarks();
+      if(walk || shot && shot.clock<shot.seconds) drawMark(shot?shot.mark:Hole.markAt(round.at,walk.aim,walk.reach),shot?shot.from:round.at);
+    }
+    // A ball on the rocks kicks up once and is gone.
+    const kick=shot?.on==='rock'?(shot.clock-shot.seconds)/.45:1;
+    if(kick<1) spot=[0,spot[1]+kick*.9,spot[2],spot[3]+4.4*kick*(1-kick)];
+    if((!shot?.landed || kick<1 || shot.end==='green' || shot.end==='grass') && behind===spot[2]>Hole.YARDS) drawBall(spot);
+    ctx.restore();
+  }
+  const ballAt=z=>max(1.9,min(2.7,height*.0027))*Hole.nearness(z)**.85;
+  function drawBall([,x,z,y]) {
+    const [px,py]=onScreen(x,z,y), r=ballAt(z), land=Hole.lies(x,z);
+    if(!land && shot?.hid) { // Only the sea and sky show it now.
+      const edge=new Path2D(); edge.rect(-9999,-9999,19999,9999+scene.horizon); edge.addPath(scene.clip);
+      ctx.setTransform(sx*dpr,0,0,sy*dpr,ox*dpr,oy*dpr);
+      ctx.clip(edge,'evenodd');
+      ctx.setTransform(dpr,0,0,dpr,0,0);
+    }
+    if(land && y>-.01) { // A ball going down the cliff has no shadow up here.
+      const [gx,gy]=onScreen(x,z);
+      ctx.fillStyle='#0b2a26';
+      ctx.globalAlpha=.5*(1-.75*clamp(y/20));
+      ctx.beginPath(); ctx.ellipse(gx+r*.35,gy+r*.1,r*1.25,r*.42,0,0,tau); ctx.fill();
+    }
+    // A cut of light behind it while it flies, dark at the edge so it shows on a pale sky.
+    if(shot && y>.4) {
+      const n=12, tail=[];
+      for(let i=0;i<=n;i++) { const c=shot.clock-.42*i/n; if(c<0) break; const p=along(shot,c); tail.push([...onScreen(p[1],p[2],p[3]),ballAt(p[2])]); }
+      for(const [ink,grow,alpha] of [['#143848',1.2,.3*(.35+.65*light.daylight)],[light.foam,.75,.75]]) {
+        const sides=[[],[]];
+        for(let i=0;i<tail.length;i++) {
+          const [x1,y1,r1]=tail[i], [x0,y0]=tail[max(0,i-1)], [x2,y2]=tail[min(tail.length-1,i+1)];
+          const long=Math.hypot(x2-x0,y2-y0)||1, half=r1*grow*(1-i/n);
+          for(const k of [0,1]) sides[k].push([x1+(k*2-1)*(y2-y0)/long*half,y1-r-(k*2-1)*(x2-x0)/long*half]);
+        }
+        const fade=ctx.createLinearGradient(px,py-r,tail.at(-1)[0],tail.at(-1)[1]-r);
+        fade.addColorStop(0,ink); fade.addColorStop(1,ink[0]==='#'?ink+'00':ink.replace('rgb(','rgba(').replace(')',',0)'));
+        ctx.fillStyle=fade; ctx.globalAlpha=alpha;
+        ctx.beginPath();
+        for(const [x,y] of [...sides[0],...sides[1].reverse()]) ctx.lineTo(x,y);
+        ctx.fill();
+      }
+    }
+    ctx.globalAlpha=1;
+    ctx.beginPath(); ctx.arc(px,py-r,r,0,tau);
+    ctx.fillStyle=light.stick; ctx.fill();
+    ctx.lineWidth=max(.7,r*.24); ctx.strokeStyle='#143848'; ctx.globalAlpha=.75; ctx.stroke();
+  }
+  // Two blocks in the color of the flag.
+  function teeMarks() {
+    const [bx,by]=onScreen(0,0), [ax,ay]=onScreen(1.35,-2), r=ballAt(0), apart=max(1,r*3.2/(ax-bx));
+    for(const side of [-apart,apart]) {
+      const x=bx+(ax-bx)*side, y=by+(ay-by)*side;
+      ctx.globalAlpha=.4; ctx.fillStyle='#0b2a26';
+      ctx.beginPath(); ctx.ellipse(x+r*.4,y,r*1.1,r*.45,0,0,tau); ctx.fill();
+      ctx.globalAlpha=.6+.4*light.daylight; ctx.fillStyle='#d9512f';
+      ctx.beginPath(); ctx.ellipse(x,y-r*.55,r*.95,r*.72,0,0,tau); ctx.fill();
+    }
+  }
+  function drawMark([x,z],from) {
+    const [px,py]=onScreen(x,z), flying=shot?clamp(shot.clock/.5):0;
+    const near=Hole.nearness(z), wideness=max(5,(Hole.club(from)==='swing'?16:9)*sx*(scene===tall?.75:1)*near), thin=1-.45*flying;
+    for(const [ink,pen,alpha] of [['#143848',3.4,.42],[light.foam,1.7,.98]]) {
+      ctx.strokeStyle=ink; ctx.lineWidth=pen; ctx.globalAlpha=alpha*thin;
+      ctx.beginPath(); ctx.ellipse(px,py,wideness,wideness*.3,0,0,tau); ctx.stroke();
+    }
+  }
+
+  // The first press starts the mark walking. The next one swings.
+  const press=()=>walk?swing():start(false);
+  let finger=null, lifted=-1e4;
+  function letGo() { clearTimeout(finger?.wait); finger=null; }
+  flagstick.addEventListener('click',e=>{
+    if(!round) begin(!e.detail);
+    else if(round.done && !shot) leave();
+    // A press on the flag itself was already taken below.
+    else if(e.timeStamp-lifted>90) press();
+  });
+  root.addEventListener('pointerdown',e=>{
+    if(!round || round.done || shot || !e.isPrimary || e.button!==0) return;
+    // A thumb often lands on the scorecard, so that counts too.
+    if(e.target.closest('button') && e.target!==flagstick) return;
+    finger={id:e.pointerId,x:e.clientX,at:e.timeStamp,caught:!!walk};
+    if(!walk) { start(false); return; }
+    // The ring is out from an earlier tap. It stops here, and a tap swings. A
+    // hold means they want to do it properly, so the ring sets out again.
+    walk.still=true;
+    finger.wait=setTimeout(()=>{ finger.caught=false; walk=null; start(false); },240);
+  });
+  addEventListener('pointermove',e=>{
+    if(!finger || e.pointerId!==finger.id || !walk || walk.kind!=='swing') return;
+    // The mark moves across by as much as the finger does.
+    const yard=Hole.CUT*sx*(scene===tall?.535:1);
+    walk.aim=max(-32,min(24,(e.clientX-finger.x)/yard));
+  });
+  addEventListener('pointerup',e=>{
+    if(!finger || e.pointerId!==finger.id) return;
+    // A quick tap leaves the mark walking until the next one.
+    const long=e.timeStamp-finger.at>=240;
+    const {caught}=finger;
+    letGo(); lifted=e.timeStamp;
+    if(walk && (long || caught)) swing();
+  });
+  addEventListener('pointercancel',e=>{ if(finger && e.pointerId===finger.id) { letGo(); cancelWalk(); } });
+  for(const kind of ['touchstart','touchmove']) root.addEventListener(kind,e=>{
+    if(round && !round.done && (e.target===flagstick || !e.target.closest('button')) && e.cancelable) e.preventDefault();
+  },{passive:false});
+  root.addEventListener('contextmenu',e=>{ if(round && !round.done) e.preventDefault(); });
+
+  flagstick.addEventListener('keydown',e=>{
+    // Leaning on the key isn't another press.
+    if(e.repeat && (e.key==='Enter' || e.key===' ')) { e.preventDefault(); return; }
+    if(!round || round.done || shot) return;
+    const step={ArrowLeft:[-.5,0],ArrowRight:[.5,0],ArrowUp:[0,1],ArrowDown:[0,-1]}[e.key];
+    if(step) {
+      e.preventDefault();
+      if(!walk) { start(true); walk.reach=walk.d; }
+      walk.still=true;
+      if(walk.kind==='swing') walk.aim=max(-32,min(24,walk.aim+step[0]));
+      walk.reach=max(walk.d*.02,min(walk.far,walk.reach+step[1]*(walk.kind==='swing'?1:max(.1,walk.d*.04))));
+      const out=walk.kind==='swing'?Math.round(walk.reach)+' yards':max(1,Math.round(walk.reach*3))+' ft';
+      const side=walk.kind!=='swing'||!walk.aim?'':', '+Math.abs(walk.aim)+' '+(walk.aim<0?'left':'right');
+      say(out+side+'. Return to swing.');
+      linger(90);
+      paint();
+    }
+  });
+  addEventListener('keydown',e=>{ if(e.key==='Escape' && round && !document.querySelector('dialog[open]')) { if(walk) cancelWalk(); else if(!shot) leave(); } });
+  scorecard.querySelector('.fold')?.addEventListener('click',leave);
+  document.addEventListener('visibilitychange',()=>{ if(document.hidden) { letGo(); cancelWalk(); } });
+  addEventListener('blur',()=>{ if(finger) { letGo(); cancelWalk(); } });
+  // This runs before the button's own click, so paused is still the old value.
+  button.addEventListener('click',()=>{ held=!paused; if(held) { letGo(); cancelWalk(); } });
   // One gull of a flight. The others lag behind it, banking and gliding on a different rhythm.
   function gull(i,t,flight) {
     const along=(t-flight.start-i*flight.lag)/flight.pace;
@@ -6755,21 +7247,26 @@ const MontereyTide = (() => {
     ctx.setTransform(sx*dpr,0,0,sy*dpr,ox*dpr,oy*dpr);
     ocean(time+wind*.32);
     pelicans(time);
+    drawPlay(true);
     pennant(time+wind);
+    drawPlay(false);
     ctx.setTransform(dpr,0,0,dpr,0,0);
     gulls(time);
   }
 
   function tick(now) {
     frame=0;
-    if (paused || document.hidden || !visible) return;
+    if (paused && !rolling() || document.hidden || !visible) return;
     if (!last) last=now;
     if (now-last>=32){
       const dt=min(.07,(now-last)/1000);
       last=now;
-      wind+=gust*dt;
-      gust*=exp(-dt*1.35);
-      time+=dt;
+      if(!paused) {
+        wind+=gust*dt;
+        gust*=exp(-dt*1.35);
+        time+=dt;
+      }
+      playOn(dt);
       while (touches.length && time-touches[0].at>3) touches.shift();
       paint();
     }
@@ -6780,12 +7277,13 @@ const MontereyTide = (() => {
     button.dataset.paused=String(paused);
     button.setAttribute('aria-label',paused?'Play animation':'Pause animation');
     cancelAnimationFrame(frame);
+    frame=0;
     last=0;
-    if (visible && !paused && !document.hidden) frame=requestAnimationFrame(tick);
+    if (visible && (!paused || rolling()) && !document.hidden) frame=requestAnimationFrame(tick);
   }
   button.addEventListener('click',()=>{paused=!paused;sync()});
   root.addEventListener('pointerdown', e=>{
-    if(paused || e.target.closest('button') || !e.isPrimary || e.button!==0) return;
+    if(paused || round && !round.done || e.target.closest('button, .scorecard') || !e.isPrimary || e.button!==0) return;
     const bounds=root.getBoundingClientRect();
     const x=(e.clientX-bounds.left-ox)/sx, y=(e.clientY-bounds.top-oy)/sy;
     gust=1.45;
