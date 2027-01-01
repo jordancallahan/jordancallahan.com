@@ -6144,6 +6144,215 @@ const MontereyTide = (() => {
   const nowButton=panel?.querySelector('.now');
   const prints=new Map();
   let dayInfo, light, size, paper, previewing=false, queued=0, clockTimer;
+  // A harbor seal rests at the foot of the sea stack while Monterey's tide is
+  // low. It is there, or not there, when the page opens. Only someone who is
+  // watching as the tide turns sees it haul out or slip away.
+  const SEAL_TIDE=.25; // About 1.4 feet. By then the sea has bared its rock.
+  // Where its belly lies, its length, the waterline beside the rock, and how far
+  // out it swims. Measured on the two prints, like everything on the shore.
+  const perches=new Map([
+    [wide,{x:1336,y:882,size:55,sea:887,out:100}],
+    [tall,{x:718,y:1464.8,size:46,sea:1470.5,out:66}]
+  ]);
+  const HAUL=17, LEAVE=15;
+  const mood=Date.now()%997; // Each visit finds it in its own order of moods.
+  let ashore=null, sealTide=1, crawl=null, wet=-1e9;
+
+  // Called with each new time of day. A small step of the tide is the sea moving
+  // under a visitor, a large one is a new visit or the preview's controls.
+  function sealTides() {
+    const low=tide<=SEAL_TIDE, seen=!paused && !document.hidden && paper && abs(tide-sealTide)<.02;
+    sealTide=tide;
+    // The tide goes on while the picture is paused. If it has moved on since the
+    // seal set out, the seal is done.
+    if(crawl && abs(tide-crawl.tide)>=.02) crawl=null;
+    if(low===ashore) return;
+    const first=ashore===null;
+    ashore=low;
+    crawl=seen && !first ? {start:time,low,tide} : null;
+    if(!crawl) wet=-1e9;
+    else if(low) wet=time;
+  }
+
+  function seal(t) {
+    if(!ashore && !crawl || !paper.shores.length) return;
+    const spot=perches.get(scene);
+    const u=crawl ? t-crawl.start : 0;
+    if(crawl && u>(crawl.low?HAUL:LEAVE)) { crawl=null; if(!ashore) return; }
+    ctx.save();
+    ctx.translate(spot.x,spot.y);
+    // Wide windows flatten the print but not what moves on it.
+    const long=spot.size*sy/sx;
+    ctx.scale(long,spot.size);
+    ctx.lineCap=ctx.lineJoin='round';
+    const sea=(spot.sea-spot.y)/spot.size, out=spot.out/long;
+    if(!crawl) creature(lying(t));
+    else if(crawl.low) arrive(u,t,sea,out);
+    else depart(u,t,sea,out);
+    ctx.restore();
+  }
+
+  // Lying on its rock. Mostly still, head and hind flippers held up clear of the
+  // cold water. Now and then it dozes, stretches, looks about or scratches.
+  function lying(t) {
+    const spell=Math.floor(t/23), v=t-spell*23, pick=fract(sin((spell+mood)*12.9898)*43758.5453);
+    const ease=(a,b,c,d)=>smooth(a,b,v)*smooth(d,c,v);
+    let head=.72, tail=.6, turn=0, fan=.35, paw=0;
+    if(spell>0) {
+      if(pick<.34) { const doze=ease(3,5.2,18,20.4); head-=.62*doze; tail-=.35*doze; }
+      else if(pick<.58) { const s=ease(4,5.6,8,10); head+=.25*s; tail+=.4*s; fan+=.65*s*(.7+.3*cos(t*3)); }
+      else if(pick<.82) turn=ease(3,3.8,8,9)+ease(12,12.6,15,16)*.6;
+      else paw=ease(5,5.6,8.6,9.4)*(.6+.4*sin(t*9));
+    }
+    fan+=.1*sin(t*.7);
+    return {head,tail,turn,fan,paw,breath:sin(t*1.15),damp:smooth(80,10,t-wet)};
+  }
+
+  // Out at sea only the head shows. It comes in, rises onto the rock in three
+  // heaves, and settles into whatever it does next.
+  function arrive(u,t,sea,out) {
+    const swim=smooth(0,7.4,u), heave=clamp((u-7.6)/5.4);
+    const up=heave ? (Math.floor(heave*3)+smooth(.1,.8,fract(heave*3)))/3 : 0;
+    const climb=heave<1 ? up : 1, settle=smooth(13.2,16.4,u);
+    const x=mix(out,.56,swim)-.56*climb, lift=mix(sea+.3,0,smooth(0,.8,climb))+(1-smooth(0,1.2,u))*.22;
+    if(climb<.7) swell(x,sea,t,(1-climb/.7)*smooth(.2,1.4,u),-1);
+    above(sea+.02,()=>{
+      ctx.translate(x,lift+.012*sin(t*2.1)*(1-climb));
+      ctx.rotate(mix(.5,0,smooth(.1,.95,climb))+.07*sin(climb*3*tau)*(1-settle));
+      creature(between({head:mix(.62,.45,climb),tail:0,turn:0,fan:.1,paw:.5*sin(climb*3*tau)**2},lying(t),settle));
+    });
+  }
+
+  // From one pose to another, so that no movement starts or ends with a jump.
+  // Breath and wet fur are the second one's.
+  const between=(a,b,u)=>({...b,...Object.fromEntries(Object.keys(a).map(k=>[k,mix(a[k],b[k],u)]))});
+
+  // It looks up, turns to the water, slides in, and takes one look back.
+  function depart(u,t,sea,out) {
+    const turn=smooth(1.6,2.9,u), slide=smooth(3.2,5.8,u);
+    if(u<6) {
+      const facing=mix(1,-1,turn);
+      above(sea+.02+.5*(1-slide),()=>{
+        ctx.translate(.95*slide,(sea+.34)*slide*slide);
+        ctx.rotate(.5*slide*(1-slide*.4));
+        ctx.scale(abs(facing)<.14?.14*(facing<0?-1:1):facing,1);
+        creature(between({head:mix(.95,.4,slide),tail:.6*(1-slide),turn:0,fan:.35,paw:.4*sin(u*7)**2*turn*(1-slide)},lying(t),smooth(1.5,0,u)));
+      });
+    }
+    if(u>4.4 && u<8.4) splash((u-4.4)/4,sea);
+    if(u>7.6) {
+      // Away from the rock, head up, then under.
+      const show=smooth(7.6,8.8,u)*smooth(LEAVE,LEAVE-1.4,u), x=mix(1.25,out,smooth(7.6,LEAVE,u));
+      swell(x,sea,t,show,1);
+      above(sea+.02,()=>{
+        ctx.translate(x,sea+.3+(1-show)*.24+.012*sin(t*2.1));
+        ctx.rotate(smooth(10.4,11,u)*smooth(13.4,12.8,u)>.5?.5:-.5);
+        ctx.scale(smooth(10.4,11,u)*smooth(13.4,12.8,u)>.5?1:-1,1);
+        creature({head:.62,tail:0,turn:0,fan:.1,paw:0,breath:0,damp:1});
+      });
+    }
+  }
+
+  // Keep whatever is under water out of sight.
+  function above(line,draw) {
+    ctx.save();
+    ctx.beginPath(); ctx.rect(-9,-9,18,9+line); ctx.clip();
+    draw();
+    ctx.restore();
+  }
+  function swell(x,sea,t,show,way) {
+    ctx.strokeStyle=light.foam;
+    for(let i=0;i<3;i++) {
+      const f=fract(t*.45+i/3);
+      ctx.globalAlpha=show*.62*sin(PI*f)*(.45+.55*light.daylight);
+      ctx.lineWidth=.03*(1.2-f);
+      ctx.beginPath(); ctx.ellipse(x-way*f*.16,sea+.012,.13+.34*f,.02+.055*f,0,.1*PI,.9*PI); ctx.stroke();
+    }
+  }
+  function splash(f,sea) {
+    ctx.strokeStyle=light.foam;
+    for(let i=0;i<3;i++) {
+      const a=f*1.3-i*.15;
+      if(a<=0 || a>=1) continue;
+      ctx.globalAlpha=.8*(1-a)**1.5*(.45+.55*light.daylight);
+      ctx.lineWidth=.045*(1-a)+.01;
+      ctx.beginPath(); ctx.ellipse(.95,sea+.02,.16+.75*sqrt(a),.03+.12*sqrt(a),0,0,tau); ctx.stroke();
+    }
+  }
+
+  // The animal itself, lying with its head to the left. One unit is its length
+  // from nose to tail. Flat inks with a dark keyline, cut like the print.
+  const girth=[[0,.028],[.018,.048],[.05,.065],[.09,.08],[.14,.087],[.2,.097],[.27,.114],[.36,.131],[.47,.138],[.6,.133],[.72,.112],[.84,.073],[.93,.041],[1,.026]];
+  const spots=[[.3,.55,.9],[.36,.05,1.1],[.4,.72,.8],[.44,.34,1.2],[.5,.8,1],[.53,.1,.9],[.57,.52,1.2],[.63,.82,.8],[.66,.25,1],[.71,.6,.9],[.77,.2,.8],[.8,.65,.7],[.25,.3,.8],[.21,.68,.6],[.86,.4,.6],[.47,-.2,.8],[.61,-.15,.8],[.34,.86,.7]];
+  function creature({head,tail,turn,fan,paw,breath,damp=0}) {
+    const ink=hex=>{
+      const c=channels(hex), {light:l}=light, dry=1-.4*damp;
+      const silver=(1-light.daylight)*(.62+.43*light.glow)*(2*c[0]+5*c[1]+c[2])*.125*dry;
+      return rgb(c.map((v,k)=>v*dry*l[k]+l[k+3]+[.048,.107,.237][k]*silver));
+    };
+    const coat=ink('b6a98e'), glow=ink('e2d3b0'), shade=ink('77715f'), dark=ink('1f3036'), mark=ink('655f50');
+    const wide=s=>{
+      let i=1; while(i<girth.length-1 && girth[i][0]<s) i++;
+      const [a,p]=girth[i-1],[b,q]=girth[i];
+      return mix(p,q,clamp((s-a)/(b-a)))*(1+.022*breath*smooth(.2,.4,s)*smooth(.75,.5,s));
+    };
+    // Bend the spine up from the belly both ways.
+    const N=40, MID=19, spine=[];
+    spine[MID]=[0,-wide(MID/N)*.94,0];
+    for(let i=MID-1;i>=0;i--) {
+      const s=(i+.5)/N, a=.95*head*smooth(.38,.15,s)-(.12+.72*head)*smooth(.15,.04,s), [x,y]=spine[i+1];
+      spine[i]=[x-cos(a)/N*(1-.35*turn*smooth(.2,.1,s)),y-sin(a)/N,a];
+    }
+    for(let i=MID+1;i<=N;i++) {
+      const s=(i-.5)/N, a=1.1*tail*smooth(.68,1,s), [x,y]=spine[i-1];
+      spine[i]=[x+cos(a)/N,y-sin(a)/N,-a];
+    }
+    // A point on the body: along it, and from belly (-1) to back (1).
+    const at=(s,v)=>{
+      const k=clamp(s)*N, i=min(N-1,Math.floor(k)), f=k-i, [x,y,a]=spine[i], [X,Y,A]=spine[i+1];
+      const b=mix(a,A,f), r=wide(s)*v;
+      return [mix(x,X,f)-sin(b)*r,mix(y,Y,f)-cos(b)*r];
+    };
+    const trace=points=>{ ctx.beginPath(); for(const p of points) ctx.lineTo(...p); };
+    const range=(a,b,n,v)=>Array.from({length:n+1},(_,i)=>{const s=a+(b-a)*i/n;return at(s,typeof v==='function'?v(s):v)});
+    const leaf=(x,y,angle,long,broad,fill)=>{
+      ctx.save(); ctx.translate(x,y); ctx.rotate(angle);
+      ctx.beginPath(); ctx.moveTo(-.01,0);
+      ctx.bezierCurveTo(long*.3,-broad,long*.8,-broad*1.1,long,-broad*.25);
+      ctx.bezierCurveTo(long*.95,broad*.6,long*.4,broad*.8,-.01,.012);
+      ctx.fillStyle=fill; ctx.fill(); ctx.strokeStyle=dark; ctx.lineWidth=.014; ctx.stroke();
+      ctx.restore();
+    };
+    ctx.globalAlpha=1;
+    const end=at(1,0), back=-spine[N][2];
+    leaf(...end,-back-.34*fan-.1,.15,.036,shade);
+    const body=[...range(0,1,44,1),...range(1,0,44,-1)];
+    trace(body); ctx.closePath();
+    ctx.strokeStyle=dark; ctx.lineWidth=.034; ctx.stroke();
+    ctx.fillStyle=coat; ctx.fill();
+    leaf(...end,-back+.34*fan,.16,.038,coat);
+    ctx.save();
+    trace(body); ctx.closePath(); ctx.clip();
+    // Light along the back, shade under the belly.
+    trace([...range(.1,.97,34,1.1),...range(.97,.1,34,s=>.44+.13*sin(s*31)+.06*sin(s*67))]); ctx.fillStyle=glow; ctx.fill();
+    trace([...range(.13,1,34,-1.1),...range(1,.13,34,s=>-.42+.12*sin(s*27+1)+.05*sin(s*59))]); ctx.fillStyle=shade; ctx.fill();
+    ctx.fillStyle=mark;
+    for(const [s,v,r] of spots) {
+      const [x,y]=at(s,v);
+      ctx.beginPath(); ctx.ellipse(x,y,.0165*r,.0115*r,s*9,0,tau); ctx.fill();
+    }
+    // A pale muzzle.
+    ctx.beginPath(); ctx.ellipse(...at(.022,-.1),.036,.03,0,0,tau); ctx.fillStyle=glow; ctx.fill();
+    ctx.restore();
+    const nose=at(.004,.55), eye=at(.083+.01*turn,.3-.1*turn);
+    ctx.fillStyle=dark;
+    ctx.beginPath(); ctx.ellipse(...nose,.014,.011,0,0,tau); ctx.fill();
+    ctx.beginPath(); ctx.arc(...eye,.0155,0,tau); ctx.fill();
+    if(turn>.4) { ctx.globalAlpha=(turn-.4)/.6; ctx.beginPath(); ctx.arc(...at(.03,.55),.0145,0,tau); ctx.fill(); ctx.globalAlpha=1; }
+    const arm=at(.33,-.42);
+    leaf(...arm,1.15-1.5*paw,.15,.034,shade);
+  }
+
   function getPrint(geometry){
     const choice=geometry===tall?'tall':'wide';
     if(!prints.has(choice)) {
@@ -6220,6 +6429,7 @@ const MontereyTide = (() => {
     const date=dayInfo;
     light=getLight(ms,date);
     tide=seaLevel(ms);
+    sealTides();
     host.style.setProperty('--ink',light.ink);
     document.documentElement.style.setProperty('--first-top',rgb(light.sky[0]));
     host.toggleAttribute('data-dark',light.dark);
@@ -7246,6 +7456,7 @@ const MontereyTide = (() => {
     shootingStar(time);
     ctx.setTransform(sx*dpr,0,0,sy*dpr,ox*dpr,oy*dpr);
     ocean(time+wind*.32);
+    seal(time);
     pelicans(time);
     drawPlay(true);
     pennant(time+wind);
@@ -7290,7 +7501,7 @@ const MontereyTide = (() => {
     if(y>scene.horizon) touches.push({x,y,at:time});
     if (touches.length>5) touches.shift();
   });
-  reduce.addEventListener('change',()=>{paused=reduce.matches;if(paused){flock=star=null;paint()}sync()});
+  reduce.addEventListener('change',()=>{paused=reduce.matches;if(paused){flock=star=crawl=null;wet=-1e9;paint()}sync()});
   document.addEventListener('visibilitychange',sync);
   new IntersectionObserver(([item])=>{visible=item.isIntersecting;sync()}).observe(root);
   new ResizeObserver(layout).observe(root);
